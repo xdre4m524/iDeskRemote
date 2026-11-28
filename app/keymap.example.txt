@@ -1,0 +1,21 @@
+# iDeskRemote key map. Coordinates are fractions of the picture (0 0 = top-left,
+# 1 1 = bottom-right), measured in the orientation the game is played in.
+#
+#   tap   <key> <x> <y>                                 hold the key = hold a finger there
+#   stick <up> <left> <down> <right> <x> <y> <radius>   virtual joystick (radius = fraction of width)
+#   look  <toggle-key> <x> <y> <sensitivity>            mouse-look: the toggle key grabs the mouse
+#
+# Keys: A-Z, 0-9, F4-F10, F12, Space, Tab, Enter, Esc, LShift, LCtrl, LAlt, Up, Down, Left,
+# Right, MouseLeft, MouseRight, MouseMiddle, MouseX1, MouseX2 ... (MouseLeft only acts while
+# mouse-look is on; otherwise the left button is the finger itself.)
+# F1, F2, F3, F5 and F11 are used by the app.
+#
+# The quickest way to add taps: press F2 in the app, click the spot, press the key.
+# Press F5 to reload this file after editing it by hand.
+#
+# Example for a landscape shooter (remove the leading '#' to use):
+# stick W A S D 0.1500 0.7200 0.0600
+# look Backtick 0.6500 0.4500 1.00
+# tap Space 0.9300 0.8200
+# tap MouseLeft 0.8500 0.6800
+# tap R 0.7800 0.8800
