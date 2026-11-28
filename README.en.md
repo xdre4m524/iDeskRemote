@@ -206,7 +206,7 @@ touch and encode the picture cannot be measured or reduced from the PC.
 You need Visual Studio 2022 Build Tools (C++), CMake and Python 3.11+.
 
 ```powershell
-git clone https://github.com/tinhnguyen552/iDeskRemote.git
+git clone https://github.com/xdre4m524/iDeskRemote.git
 cd iDeskRemote
 .\scripts\build.ps1
 ```
@@ -251,7 +251,7 @@ Logs: `dist\idesk.log` (app), `dist\bridge.log` (bridge), `%TEMP%\iPhoneMirror-c
 ## Contributing
 
 Report bugs and suggest features through
-[Issues](https://github.com/tinhnguyen552/iDeskRemote/issues); pull requests are welcome. Key map
+[Issues](https://github.com/xdre4m524/iDeskRemote/issues); pull requests are welcome. Key map
 profiles for specific games are a useful contribution too. Before submitting, run
 `.\scripts\build.ps1` to make sure the tests still pass.
 

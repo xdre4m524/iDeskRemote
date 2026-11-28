@@ -203,7 +203,7 @@ Cài đặt > Hiệu năng. Thời gian iPhone xử lý chạm và mã hoá hìn
 Cần Visual Studio 2022 Build Tools (C++), CMake và Python 3.11+.
 
 ```powershell
-git clone https://github.com/tinhnguyen552/iDeskRemote.git
+git clone https://github.com/xdre4m524/iDeskRemote.git
 cd iDeskRemote
 .\scripts\build.ps1
 ```
@@ -248,7 +248,7 @@ nhân khỏi nhật ký trước khi đính kèm.
 
 ## Đóng góp
 
-Báo lỗi và đề xuất tính năng qua [Issues](https://github.com/tinhnguyen552/iDeskRemote/issues);
+Báo lỗi và đề xuất tính năng qua [Issues](https://github.com/xdre4m524/iDeskRemote/issues);
 pull request luôn được hoan nghênh. Hồ sơ map phím cho từng game cũng là một đóng góp hữu ích.
 Trước khi gửi, hãy chạy `.\scripts\build.ps1` để chắc bộ kiểm thử vẫn qua.
 
