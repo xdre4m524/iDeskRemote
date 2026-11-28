@@ -222,7 +222,10 @@ bool Bridge::start(const BridgeOptions& options, std::function<void()> changed, 
     // The bridge (and the interpreter the venv launcher spawns) dies with us.
     HANDLE job = CreateJobObjectW(nullptr, nullptr);
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
-    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+    // Input must not wait behind other work on a busy machine: the bridge (and
+    // the real interpreter the venv launcher starts) runs above normal priority.
+    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_PRIORITY_CLASS;
+    limits.BasicLimitInformation.PriorityClass = ABOVE_NORMAL_PRIORITY_CLASS;
     if (job) {
         SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits, sizeof(limits));
         AssignProcessToJobObject(job, process.hProcess);
@@ -364,6 +367,7 @@ bool Bridge::write_frame(const std::string& json) {
 
 void Bridge::send_loop() {
     static constexpr const char* Actions[]{"down", "move", "up"};
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
     std::unique_lock lock(mutex_);
     while (!stopping_) {
         std::string json;

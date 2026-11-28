@@ -13,6 +13,10 @@ struct TouchEvent {
     TouchAction action{TouchAction::Down};
     float x{};
     float y{};
+    // The path matters, not just the end point (a skill aimed by dragging, a
+    // swipe): an Up then waits for this contact's unsent Move instead of
+    // discarding it.
+    bool precise{};
 };
 
 // The device accepts at most five simultaneous contacts.

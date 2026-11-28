@@ -22,6 +22,8 @@ struct Config {
     std::wstring accent{L"blue"}; // key of a ui::Accents entry
     int round_corners{1};         // docked view: round the picture like the phone's glass
     int edge_swipe{1};            // a mouse drag up from the bottom band presses Home (pause: app switcher)
+    int low_latency_video{1};     // read each decoded frame back at once (no one-frame pipelining)
+    int key_hints{0};             // keep the key hints faintly visible while playing
     std::wstring known_devices;   // UDIDs (comma-separated) whose one-time setup was completed
     // Setup finished under the earlier app-wide flag ("setup_done = 1"): the
     // next iPhone seen is taken to be that phone and recorded in known_devices.

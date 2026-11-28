@@ -39,10 +39,13 @@ bool TouchQueue::push(const TouchEvent& event, Clock::time_point now, int delay_
     case TouchAction::Up: {
         if (!contact) return false;
         // Unsent Moves of a lifted contact are stale; its Down (if still
-        // queued) must stay so the tap is delivered.
-        std::erase_if(items_, [&](const Item& item) {
-            return item.event.id == event.id && item.event.action == TouchAction::Move;
-        });
+        // queued) must stay so the tap is delivered. A precise lift keeps the
+        // Move: where the finger was dragged to is the whole point.
+        if (!event.precise) {
+            std::erase_if(items_, [&](const Item& item) {
+                return item.event.id == event.id && item.event.action == TouchAction::Move;
+            });
+        }
         lifted_.push_back(*contact);
         down_.erase(down_.begin() + (contact - down_.data()));
         items_.push_back({event, now});
@@ -130,6 +133,7 @@ void TouchQueue::clear() {
     items_.clear();
     down_.clear();
     lifted_.clear();
+    last_move_sent_ = Clock::time_point::min();
 }
 
 } // namespace idesk

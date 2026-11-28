@@ -103,6 +103,8 @@ Config load_config(const std::wstring& directory) {
         else if (key == L"accent") config.accent = value;
         else if (key == L"round_corners") config.round_corners = to_int(value, 0, 1, 1);
         else if (key == L"edge_swipe") config.edge_swipe = to_int(value, 0, 1, 1);
+        else if (key == L"low_latency_video") config.low_latency_video = to_int(value, 0, 1, 1);
+        else if (key == L"key_hints") config.key_hints = to_int(value, 0, 1, 0);
         else if (key == L"known_devices") config.known_devices = value;
         else if (key == L"setup_done") config.legacy_setup_done = to_int(value, 0, 1, 0);
         else if (key == L"window_scale") config.window_scale = to_int(value, 0, 100, 0);
@@ -156,9 +158,14 @@ void save_config(const std::wstring& directory, const Config& config) {
             L"# auto (from the orientation the phone reports) or 0, 90, 180, 270 degrees.\n"
          << L"portrait_touch = " << turns_text(config.portrait_turns) << L"\n"
          << L"landscape_touch = " << turns_text(config.landscape_turns) << L"\n"
-         << L"# 1: dragging the mouse up from the bottom strip of the picture starts the touch on the\n"
-            L"# screen edge, so iOS takes it as the Home gesture.\n"
+         << L"# 1: dragging the mouse up from the bottom strip of the picture presses Home (pausing on\n"
+            L"# the way opens the app switcher).\n"
          << L"edge_swipe = " << config.edge_swipe << L"\n\n"
+         << L"# 1: show each decoded frame at once instead of one frame later (about 17 ms less delay).\n"
+            L"# Set to 0 if the picture stutters while the GPU is busy (recording, streaming).\n"
+         << L"low_latency_video = " << config.low_latency_video << L"\n\n"
+         << L"# 1: keep the key hints faintly visible over the picture while playing.\n"
+         << L"key_hints = " << config.key_hints << L"\n\n"
          << L"# Pop-out view window: the picture's long edge in pixels (0 = automatic) and last position.\n"
          << L"popout_size = " << config.popout_size << L"\n";
     if (config.popout_placed)

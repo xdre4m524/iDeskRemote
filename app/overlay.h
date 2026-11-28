@@ -1,8 +1,9 @@
-// Edit-mode overlay: draws the key map on top of the picture.
+// Draws the key map on top of the picture: the editor's handles while editing,
+// or faint key hints while playing (optional).
 //
-// It is a separate click-through layered window and is only shown while
-// editing. A window over the video would otherwise force the desktop
-// compositor into the present path and cost latency during play.
+// It is a separate click-through layered window. A window over the video puts
+// the desktop compositor into the present path, which can cost a little
+// latency, so by default it is only shown while editing.
 #pragma once
 
 #include "keymap.h"
@@ -14,24 +15,51 @@
 
 namespace idesk {
 
+// What the mouse is over in the editor. `index` is a binding (or OriginIndex),
+// `part` the piece of it: a key slot (SlotKey, SlotUp.., SlotExtra), PartBody
+// for the rest of a pad, or PartEnd for a swipe's far end.
+struct OverlayHit {
+    int index{-1};
+    int part{};
+};
+constexpr int OriginIndex = -2;
+constexpr int PartBody = -1;
+constexpr int PartEnd = 6;
+
+// Short captions drawn next to the markers, in the interface language.
+struct OverlayLabels {
+    std::wstring toggle, turbo, click, sprint, look, free_cursor, cancel, swipe, hero;
+};
+
+struct OverlayScene {
+    bool editing{};               // full strength with handles; otherwise faint hints
+    int selected{-1};             // highlighted binding (or OriginIndex)
+    int slot{};                   // highlighted key slot of the selected binding
+    std::wstring hint;            // shown at the top while editing
+    std::optional<Binding> ghost; // a binding being dragged in from the palette
+};
+
 class Overlay {
 public:
     bool create(HINSTANCE instance, HWND owner);
     // The overlay stays above its owner: the window currently hosting the view.
     void set_owner(HWND owner);
+    void set_labels(OverlayLabels labels) { labels_ = std::move(labels); }
+    void set_accent(COLORREF accent) noexcept { accent_ = accent; }
     // `picture` is the on-screen rectangle of the video picture.
-    void show(const RECT& picture, const KeyMap& map, std::optional<POINTFLOAT> pending,
-              const std::wstring& hint);
+    void show(const RECT& picture, const KeyMap& map, const OverlayScene& scene);
     void hide();
 
-private:
-    static LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lparam);
-    void paint(HDC dc, const RECT& client) const;
+    // What lies under `point` (pixels from the picture's top-left corner).
+    [[nodiscard]] static OverlayHit hit(const KeyMap& map, int width, int height, UINT dpi, POINT point);
 
+private:
     HWND window_{};
-    KeyMap map_;
-    std::optional<POINTFLOAT> pending_;
-    std::wstring hint_;
+    OverlayLabels labels_;
+    COLORREF accent_{RGB(80, 160, 255)};
 };
+
+// Compact name of a key for the markers ("Shift", "LMB", "Whl+").
+[[nodiscard]] std::wstring short_key_name(KeyCode key);
 
 } // namespace idesk

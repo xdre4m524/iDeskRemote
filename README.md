@@ -1,244 +1,271 @@
-# iDeskRemote
+<p align="center">
+  <img src="app/assets/logo.png" width="320" alt="iDeskRemote">
+</p>
 
-Xem màn hình iPhone trên Windows qua cáp USB và điều khiển bằng phím/chuột, có map phím
-sang cảm ứng. Một file exe C++ (~500 KB) với giao diện tự vẽ, không cần .NET.
+<p align="center">
+  <strong>Xem và điều khiển iPhone trên Windows qua cáp USB.</strong><br>
+  Độ trễ thấp · Map phím cho game · Ứng dụng C++ gọn nhẹ · Mã nguồn mở
+</p>
 
-Đây là lớp vỏ mỏng quanh hai lõi lấy từ [iPhoneMirror](https://github.com/RayrenSX/iPhoneMirror)
-(mã nguồn nằm trong `upstream/`):
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--only-3DA639.svg" alt="GPL-3.0-only"></a>
+  <img src="https://img.shields.io/badge/platform-Windows%2010%20%2F%2011%20x64-0078D4.svg" alt="Windows 10 / 11 x64">
+  <img src="https://img.shields.io/badge/iOS-17.4%2B-000000.svg" alt="iOS 17.4+">
+  <img src="https://img.shields.io/badge/C%2B%2B-20-00599C.svg" alt="C++20">
+</p>
 
-| Phần | Nguồn | Vai trò |
-|---|---|---|
-| `dist/iDeskRemote.exe` | `app/` (viết mới) | Cửa sổ, bắt phím/chuột, map phím, hàng đợi cảm ứng |
-| `dist/iPhoneMirror.Core.dll` | `upstream/src/Core` | Thu video qua USB (giao thức QuickTime), giải mã, vẽ D3D11, âm thanh |
-| Bridge HID (Python) | `upstream/tools/usb_touch_bridge.py`, chạy qua `bridge/idesk_bridge.py` | Tunnel CoreDevice, gửi báo cáo cảm ứng/bàn phím tới iPhone. Lớp bọc tắt việc đọc clipboard của bridge gốc và ghi số đo độ trễ |
+<p align="center">
+  <a href="#tính-năng">Tính năng</a> ·
+  <a href="#bắt-đầu-nhanh">Bắt đầu nhanh</a> ·
+  <a href="#map-phím-cho-game">Map phím</a> ·
+  <a href="#build-từ-mã-nguồn">Build</a> ·
+  <a href="#kiến-trúc">Kiến trúc</a> ·
+  <a href="#giấy-phép-và-ghi-nhận">Giấy phép</a>
+</p>
+
+<p align="center"><strong>Tiếng Việt</strong> · <a href="README.en.md">English</a></p>
+
+![Trình sửa map phím của iDeskRemote](docs/editor.png)
+<p align="center"><sub>Trình sửa map phím: kéo nút từ bảng bên trái thả vào đúng vị trí trên màn hình game.</sub></p>
+
+iDeskRemote là công cụ mã nguồn mở để đưa màn hình và âm thanh iPhone lên máy tính Windows qua
+cáp USB, rồi điều khiển máy bằng chuột và bàn phím. Trọng tâm của dự án là **độ trễ thấp** và
+**map phím cho game** (bắn súng, MOBA…), trong một ứng dụng nhỏ viết bằng C++ thuần Win32.
+
+Phần thu hình và phần gửi điều khiển dựa trên dự án
+[iPhoneMirror](https://github.com/RayrenSX/iPhoneMirror); iDeskRemote là một giao diện gọn hơn,
+tập trung vào chơi game và phát trực tiếp.
+
+## Tính năng
+
+**Hình và tiếng**
+
+- Màn hình iPhone qua USB, giải mã bằng GPU, 60 khung/giây; âm thanh của máy phát trên PC.
+- Chế độ giảm trễ hình: hiện mỗi khung ngay khi giải mã xong.
+- Cửa sổ xem rời không viền, góc vuông, tên cố định, để bắt hình sạch trong OBS.
+- Toàn màn hình, chụp ảnh PNG, tự xoay theo hướng máy.
+
+**Điều khiển**
+
+- Chuột trái là ngón tay: bấm, giữ, kéo. Con lăn để cuộn.
+- Bàn phím gõ thẳng vào iPhone như bàn phím ngoài.
+- Nút Home, Đa nhiệm, Khoá, Âm lượng trên bảng điều khiển; kéo chuột lên từ đáy hình để về Home.
+
+**Map phím cho game**
+
+- Trình sửa trực quan: kéo thả nút lên màn hình, kéo để dời, cuộn chuột để đổi cỡ, nhấn phím để gán.
+- Chín loại nút: chạm/giữ, bật/tắt, bắn liên tục, bấm nhanh, cần di chuyển (có chạy nhanh),
+  ngắm bằng chuột, kỹ năng định hướng, huỷ chiêu, vuốt.
+- Hồ sơ mẫu cho game bắn súng và MOBA; nhiều hồ sơ, đổi nhanh trên bảng.
+- Gán được phím bàn phím, mọi nút chuột và con lăn.
+
+**Ứng dụng**
+
+- Một file exe dưới 1 MB, giao diện tự vẽ, không cần .NET.
+- Tiếng Việt và tiếng Anh, sáu chủ đề sáng/tối, sáu màu nhấn.
+- Màn hình kiểm tra khi khởi động: tự phát hiện phần còn thiếu và có nút cài cho từng mục.
+
+<p align="center">
+  <img src="docs/ui.png" height="520" alt="Giao diện chính">
+  &nbsp;&nbsp;
+  <img src="docs/setting-ui.png" height="520" alt="Trang Cài đặt">
+</p>
+<p align="center"><sub>Cửa sổ chính và trang Cài đặt (chủ đề Kem ấm).</sub></p>
 
 ## Yêu cầu
 
-- Windows 10/11 x64, đã cài Apple Devices hoặc iTunes (dịch vụ Apple Mobile Device đang chạy).
-- iPhone iOS 17.4 trở lên, đã **Tin cậy máy tính này** và bật **Developer Mode**
-  (Cài đặt > Quyền riêng tư & Bảo mật > Chế độ nhà phát triển).
-- Để build: Visual Studio Build Tools 2022 (C++), CMake, Python 3.11+.
+| | |
+|---|---|
+| Máy tính | Windows 10 / 11 x64, đã cài **Apple Devices** hoặc **iTunes** |
+| iPhone | iOS 17.4 trở lên, cáp truyền dữ liệu |
+| Để điều khiển | Bật **Chế độ nhà phát triển** trên iPhone (ứng dụng có hướng dẫn từng bước). Chỉ xem hình thì không cần |
+| Phần mềm đi kèm | Python 3.11+ cho bộ điều khiển (ứng dụng tự tạo môi trường riêng) |
 
-## Cài đặt lần đầu
+## Bắt đầu nhanh
 
-1. Build: `.\scripts\build.ps1` (build lõi video, app, chạy test, tạo thư mục `dist\`).
-2. Chạy `dist\iDeskRemote.exe`. Màn hình mở đầu kiểm tra những thứ còn thiếu và có nút cài cho
-   từng mục (xem dưới).
+Dự án chưa phát hành bản dựng sẵn. Hiện tại bạn cần [build từ mã nguồn](#build-từ-mã-nguồn),
+sau đó chạy `dist\iDeskRemote.exe`.
 
-Lần đầu bật điều khiển, bridge sẽ tải Developer Disk Image phù hợp (từ GitHub), xin Apple ký
-cho thiết bị và mount lên iPhone; việc này có thể mất vài phút và cần mạng.
+### Lần chạy đầu
 
-### Màn hình mở đầu
+Mỗi lần mở, ứng dụng kiểm tra ba thành phần và đưa nút sửa cho mục nào còn thiếu:
 
-![Màn hình mở đầu](docs/setup.png)
-
-**Mỗi lần mở app** đều kiểm tra ba mục; nếu cả ba đạt thì sau khoảng một giây app tự vào màn
-hình chính, nếu không thì dừng lại và đưa nút sửa:
-
-| Mục | Kiểm tra gì | Nút sửa |
+| Mục | Nội dung | Cách sửa trong ứng dụng |
 |---|---|---|
-| Dịch vụ Apple | Apple Mobile Device Service đã cài và đang chạy | Khởi động dịch vụ (cần quyền admin), hoặc mở Microsoft Store để cài Apple Devices |
-| Driver thu hình USB | `libusb0` có trong Windows, và đã gắn cho iPhone đang cắm | **Cài driver**: chạy `setup\install-driver.ps1` với quyền admin; sau đó rút và cắm lại cáp |
-| Bộ điều khiển | File bridge và môi trường Python của nó | **Cài bộ điều khiển**: chạy `setup\setup-bridge.ps1` (cần Python 3.11+ và mạng) |
+| Dịch vụ Apple | Apple Mobile Device Service đang chạy | Khởi động dịch vụ, hoặc cài Apple Devices từ Microsoft Store |
+| Driver thu hình USB | Bộ lọc `libusb0` đã gắn cho iPhone đang cắm | **Cài driver** (cần quyền quản trị), sau đó rút và cắm lại cáp |
+| Bộ điều khiển | Môi trường Python của bộ gửi chạm và phím | **Cài bộ điều khiển** (cần mạng) |
 
-Driver được gắn riêng cho từng iPhone (bộ lọc `libusb0` của libusb-win32 1.2.6.0; driver của
-Apple được giữ nguyên), nên phải cắm iPhone trước khi bấm Cài driver. Gỡ bằng
-`setup\install-driver.ps1 -Uninstall`.
-
-**Với mỗi iPhone mới** (một lần cho mỗi máy) có thêm ba bước thiết lập, mỗi bước chưa xong
-đều kèm khung hướng dẫn đánh số ngay bên dưới:
+Với mỗi iPhone mới, ứng dụng dẫn qua ba bước, mỗi bước có hướng dẫn ngay bên dưới:
 
 ![Các bước thiết lập iPhone](docs/setup-steps.png)
 
-1. **Kết nối iPhone**: cáp truyền dữ liệu, cắm vào máy tính, mở khoá.
-2. **Tin cậy máy tính này**: chọn Tin cậy trong hộp thoại trên iPhone và nhập mật mã.
-3. **Bật Chế độ nhà phát triển**: mục này mặc định bị ẩn trên iPhone, nên có nút **Hiện công
-   tắc** để làm nó xuất hiện trong Cài đặt > Quyền riêng tư & Bảo mật; sau đó bật lên, khởi
-   động lại máy, xác nhận, rồi bấm **Kiểm tra lại**. Chỉ cần cho việc điều khiển; xem hình thì
-   không cần.
+1. **Kết nối iPhone** bằng cáp và mở khoá máy.
+2. **Tin cậy máy tính này** trên iPhone.
+3. **Bật Chế độ nhà phát triển.** Mục này mặc định bị ẩn; nút *Hiện công tắc* làm nó xuất hiện
+   trong Cài đặt > Quyền riêng tư & Bảo mật. Bật lên, khởi động lại máy rồi bấm *Kiểm tra lại*.
 
-Xong thì bấm **Bắt đầu**: iPhone đó được ghi vào `known_devices` trong `idesk.cfg` và không bị
-hỏi lại. **Bỏ qua** vào app ngay; lần mở sau sẽ hỏi lại. Các bước này tự hiện khi:
+Lần đầu bật điều khiển, bộ điều khiển tải Developer Disk Image phù hợp với iPhone; việc này cần
+mạng và có thể mất vài phút.
 
-- mở app lần đầu, hoặc mở app khi đang cắm một iPhone chưa từng thiết lập;
-- cắm một iPhone lạ trong lúc app đang mở;
-- bấm **Xem hướng dẫn thiết lập** ở nhóm Điều khiển (hiện khi điều khiển không khởi động được
-  vì iPhone chưa tin cậy hoặc chưa bật Chế độ nhà phát triển);
-- Cài đặt > Cửa sổ > *Chạy lại thiết lập iPhone*, hoặc mở app với tham số `--setup`.
+### Dùng hằng ngày
 
-## Sử dụng
+- Cắm iPhone, mở khoá, mở ứng dụng: hình tự lên.
+- Bấm chuột vào vùng xem để chạm; gõ phím để nhập chữ.
+- `F1` bật/tắt map phím, `F2` mở trình sửa map.
 
-![Giao diện iDeskRemote](docs/ui.png)
+## Map phím cho game
 
-Cửa sổ gồm bảng điều khiển bên trái và vùng xem bên phải. Bảng được vẽ riêng và không bao giờ
-nhận tiêu điểm bàn phím, nên bấm nút xong phím vẫn tới iPhone ngay.
+Nhấn `F2` (hoặc **Sửa map** trên bảng). Bảng bên trái đổi thành bảng nút:
 
-| Nhóm | Chức năng |
+1. **Thêm nút:** giữ chuột trên một loại nút rồi kéo thả vào vị trí của nó trên màn hình game.
+2. **Gán phím:** bấm vào nút vừa đặt rồi nhấn phím (kể cả chuột phải, chuột giữa, nút cạnh).
+   Chuột trái và con lăn chọn trong mục *Gán chuột / con lăn*.
+3. **Chỉnh:** kéo để dời, cuộn chuột để đổi cỡ, `Del` để xoá. Các thông số khác nằm trên bảng.
+4. `F2` lần nữa để xong. Thay đổi được lưu tự động.
+
+### Các loại nút
+
+| Loại | Hoạt động | Dùng cho |
+|---|---|---|
+| Chạm / giữ | Giữ phím = giữ ngón tay tại đó | Nhảy, ngồi, nạp đạn, đánh thường |
+| Bật / tắt | Nhấn một lần để đặt ngón, nhấn lần nữa để nhấc | Giữ ngắm, giữ chạy |
+| Bắn liên tục | Tự chạm lặp lại khi giữ phím (2–20 lần/giây) | Súng bắn phát một |
+| Bấm nhanh | Luôn là một cú chạm ngắn dù giữ phím bao lâu | Nâng kỹ năng, đổi súng bằng con lăn |
+| Cần di chuyển | Bốn phím hướng điều khiển cần ảo; phím chạy nhanh kéo cần ra xa hơn | Di chuyển (WASD) |
+| Ngắm bằng chuột | Chuột kéo một ngón tay trong vùng ngắm để xoay góc nhìn; một phím bật/tắt, một phím giữ để tạm lấy lại con trỏ | Game bắn súng |
+| Kỹ năng định hướng | Giữ phím rồi rê chuột để chọn hướng, nhả để tung chiêu | Kỹ năng trong MOBA |
+| Huỷ chiêu | Kéo kỹ năng đang giữ vào vùng huỷ rồi nhả | MOBA |
+| Vuốt | Một lần nhấn = một cú vuốt từ điểm đầu đến điểm cuối | Lướt, mở bảng |
+
+### Hồ sơ mẫu
+
+Trong trình sửa, **Hồ sơ mẫu…** tạo sẵn bố cục cho hai thể loại:
+
+- **Bắn súng** (PUBG Mobile, Free Fire…): WASD + Shift chạy nhanh, ngắm bằng chuột (phím `` ` ``
+  bật/tắt, giữ `Alt` để lấy lại con trỏ), chuột trái bắn, chuột phải ngắm, các phím hành động.
+- **MOBA** (Liên Quân…): WASD di chuyển, `Q` `E` `R` là kỹ năng định hướng theo con trỏ,
+  `X` huỷ chiêu, `Space` đánh thường.
+
+Vị trí nút trong hồ sơ mẫu chỉ là điểm khởi đầu. Mỗi game, mỗi máy và mỗi người chơi có bố cục
+khác nhau, nên bạn cần kéo từng nút cho khớp với màn hình của mình.
+
+Hồ sơ là file văn bản trong `dist\keymaps`, có thể sửa tay hoặc chia sẻ cho người khác. Định dạng
+chi tiết: [docs/KEYMAP.md](docs/KEYMAP.md).
+
+> **Lưu ý về điều khoản của game.** Một số game không cho phép chơi bằng chuột và bàn phím, hoặc
+> xếp người chơi như vậy vào nhóm riêng. Bạn tự chịu trách nhiệm với tài khoản của mình khi dùng
+> map phím trong game trực tuyến.
+
+## Phím tắt
+
+| Phím | Tác dụng |
 |---|---|
-| Thiết bị | Tên máy, phiên bản iOS, trạng thái; **Kết nối / Ngắt kết nối** |
-| Màn hình | **Tách cửa sổ**, toàn màn hình, chụp ảnh (PNG vào `Pictures\iDeskRemote`), kích thước cửa sổ (vừa màn hình / 50 / 75 / 100%), âm thanh trên PC và âm lượng |
-| Điều khiển | Bật/tắt gửi chạm và phím; nút Home, Đa nhiệm, Khoá, Âm −, Âm +, Tắt tiếng (giữ nút trên bảng = giữ nút trên máy) |
-| Map phím | Bật/tắt map, chọn/tạo hồ sơ, sửa map ngay trên vùng xem, nạp lại |
-
-Hai nút tròn ở đầu bảng: bánh răng mở trang **Cài đặt**, mũi tên ẩn bảng (hoặc `F4`). Khi bảng
-đang ẩn, một tab nhỏ có mũi tên nằm ở mép trái vùng xem; bấm vào đó để hiện lại bảng.
-
-### Trang Cài đặt
-
-![Theme sáng](docs/setting-ui.png)
-
-| Nhóm | Thiết lập |
-|---|---|
-| Giao diện | Ngôn ngữ (Tiếng Việt / English); chủ đề (Tối, Sáng, Xanh đêm, Tím hoàng hôn, Rừng xanh, Kem ấm); màu nhấn (6 màu); bo góc hình như màn hình máy |
-| Cửa sổ | Luôn trên cùng; tự kết nối khi mở app |
-| Hiệu năng | Tần số báo cáo di chuyển; bộ giải mã |
-| Cảm ứng | Xoay toạ độ chạm cho hình dọc / hình ngang |
-| Tệp | Mở nhật ký, file cấu hình, thư mục app |
-
-Logo ở đầu bảng được vẽ trực tiếp lên nền, không có khung. Ở chủ đề tối, phần chữ xanh đậm của
-logo được vẽ bằng màu chữ sáng của chủ đề cho dễ đọc; chữ "i" xanh nhạt và các chủ đề sáng giữ
-nguyên màu gốc.
-
-Mọi lựa chọn được lưu vào `dist\idesk.cfg`.
-
-### Tách cửa sổ xem để livestream
-
-Nút **Tách cửa sổ xem** chuyển vùng xem sang một cửa sổ riêng tên `iDeskRemote View`; cửa sổ
-chính thu lại thành bảng điều khiển. Trong OBS, thêm nguồn *Window Capture*, chọn cửa sổ
-`[iDeskRemote.exe]: iDeskRemote View`, phương thức bắt *Windows 10 (1903 and up)*. Tên cửa sổ
-cố định nên OBS tìm lại được ở những lần sau. Chuột và phím vẫn điều khiển iPhone trong cửa sổ
-rời.
-
-Cửa sổ rời không có viền, thanh tiêu đề hay nút nào, và hình được vẽ góc vuông (khi gắn trong
-app, hình bo góc theo dáng màn hình iPhone), nên ảnh bắt được chỉ gồm màn hình máy. Vì không
-có khung:
-
-| Thao tác | Tác dụng |
-|---|---|
-| Giữ `Alt` + kéo chuột trái | Di chuyển cửa sổ rời (vị trí được nhớ cho lần sau) |
-| Giữ `Alt` + cuộn chuột | Đổi kích thước; mục **Kích thước** trên bảng đặt lại về cỡ chuẩn |
-| `Alt+F4` hoặc nút **Gắn lại vào app** | Đưa vùng xem về cửa sổ chính |
-
-### Toạ độ chạm khi xoay máy
-
-Tấm cảm ứng của iPhone luôn tính toạ độ theo chiều dọc của máy, dù hình đang hiển thị ngang.
-Bridge báo hướng giao diện hiện tại của máy và app tự xoay toạ độ chạm cho khớp (mục **Xoay
-chạm** ở nhóm Nâng cao để *Tự động*). Nếu ở một hướng nào đó điểm chạm vẫn lệch, chọn tay 0°,
-90°, 180° hoặc 270° cho hướng đó; lựa chọn được nhớ riêng cho hình dọc và hình ngang.
-
-### Chuột và phím tắt
-
-| Thao tác | Tác dụng |
-|---|---|
-| Chuột trái trên vùng xem | Ngón tay: bấm, giữ, kéo |
-| Bấm ở dải sát đáy hình rồi kéo lên | Kéo lên rồi thả: về Home; kéo lên rồi giữ yên khoảng 0,3 giây: mở đa nhiệm. iOS không nhận điểm chạm gửi từ máy tính làm cử chỉ vuốt mép dưới, nên app tự nhận ra cử chỉ và gửi lệnh nút Home thay cho điểm chạm (màn hình không trượt theo chuột; tắt được ở Cài đặt > Cảm ứng). Bấm tại chỗ hoặc kéo ngang ở dải đó vẫn là chạm bình thường |
-| Cuộn chuột trên vùng xem | Vuốt: kéo một ngón từ vị trí con trỏ (cuộn ngang nếu chuột có) |
-| `F1` | Bật/tắt map phím. Khi tắt (hoặc phím chưa gán), phím được gõ vào iPhone như bàn phím ngoài |
-| `F2` | Chế độ sửa map: bấm vào một điểm trên vùng xem rồi nhấn phím muốn gán. Tại điểm vừa bấm: `F6` đặt cần WASD, `F7` đặt điểm neo ngắm chuột (bật/tắt bằng phím `` ` ``), `Del` xoá mục gần nhất |
+| `F1` | Bật / tắt map phím |
+| `F2` | Mở / đóng trình sửa map |
 | `F3` | Nút Home |
-| `F4` | Ẩn/hiện bảng điều khiển |
+| `F4` | Ẩn / hiện bảng điều khiển |
 | `F5` | Nạp lại hồ sơ map; kết nối lại khi đang báo lỗi |
 | `F11` | Toàn màn hình |
+| Kéo chuột lên từ đáy hình | Thả: về Home. Giữ yên một chút: mở đa nhiệm |
+| `Alt` + kéo / `Alt` + cuộn | Di chuyển / đổi cỡ cửa sổ xem rời |
 
-Chạy `iDeskRemote.exe --demo` để xem giao diện mà không kết nối tới thiết bị nào.
+## Phát trực tiếp với OBS
 
-### Logo và icon
-
-Logo lấy từ `iDeskRemotelogo.png` ở thư mục gốc. `scripts\make-icon.ps1` tạo ra hai file trong
-`app\assets`: `logo.png` (chữ logo đã cắt sát, hiện ở đầu bảng điều khiển) và `app.ico` (icon
-vuông của exe và cửa sổ: phần "iD" của chính logo trên nền trắng bo góc, vì cả dòng chữ thu nhỏ
-về cỡ icon sẽ không đọc được). Đổi logo thì chạy lại script rồi build lại.
-
-### Map phím (`dist\keymaps\*.txt`)
-
-Mỗi file trong `dist\keymaps` là một hồ sơ; chọn hồ sơ ở mục **Hồ sơ** trên bảng (trong đó có
-cả "Hồ sơ mới" và "Mở file bằng Notepad").
-
-Toạ độ là tỉ lệ trên khung hình (0 0 = góc trên trái, 1 1 = góc dưới phải), theo hướng màn hình
-đang chơi.
-
-```
-tap   Space 0.93 0.82                    # giữ phím = giữ ngón tay tại đó
-stick W A S D 0.15 0.72 0.06             # cần điều khiển ảo (bán kính theo chiều rộng)
-look  Backtick 0.65 0.45 1.0             # ngắm bằng chuột: phím bật/tắt, điểm neo, độ nhạy
-tap   MouseLeft 0.85 0.68                # chỉ có tác dụng khi đang ở chế độ ngắm
-```
-
-Phím gán theo vị trí vật lý (scan code) nên không đổi khi đổi layout bàn phím. Tối đa 5 điểm
-chạm cùng lúc (giới hạn của thiết bị).
-
-### Cấu hình (`dist\idesk.cfg`)
-
-App tự ghi lại file này khi bạn đổi lựa chọn trên bảng. Hai mục chỉ sửa được bằng tay:
-`bridge_python` / `bridge_script` (đường dẫn bridge) và `udid` (chỉ dùng một iPhone nhất định).
+**Tách cửa sổ** chuyển vùng xem sang một cửa sổ riêng tên `iDeskRemote View`, không viền và góc
+vuông. Trong OBS, thêm nguồn *Window Capture*, chọn `[iDeskRemote.exe]: iDeskRemote View` với
+phương thức *Windows 10 (1903 and up)*. Chuột và phím vẫn điều khiển iPhone trong cửa sổ rời.
 
 ## Độ trễ
 
-- **Input**: sự kiện nhấn/nhả được gửi ngay, không bị giới hạn tốc độ. Di chuyển được gộp lại
-  (chỉ giữ vị trí mới nhất) nên không bao giờ dồn hàng đợi.
-- **Video**: luồng H.264 thường của QuickTime, giải mã bằng GPU, trình diễn kiểu flip không xếp
-  hàng. Phần trễ mã hoá trên iPhone không giảm được từ phía PC.
-- Lớp phủ chế độ sửa chỉ hiện khi nhấn `F2`, để lúc chơi cửa sổ video không bị trình tổng hợp
-  màn hình chen vào.
+Thiết kế hướng tới việc không thêm độ trễ nào ở phía máy tính:
 
-Số đo trên iPhone 14 (iOS 26.2), 2026-11-28, đọc từ log:
+- Nhấn và nhả được gửi ngay; di chuyển được gộp lại nên không bao giờ dồn hàng đợi.
+- Khi ngắm bằng chuột, hai ngón tay luân phiên nhau nên góc nhìn không bị khựng khi ngón chạm
+  mép vùng ngắm.
+- Luồng xử lý điều khiển và bộ điều khiển chạy với mức ưu tiên cao hơn bình thường.
+- Hình được giải mã bằng GPU và hiển thị không xếp hàng.
 
-| Chặng | Kết quả | Nguồn |
-|---|---|---|
-| Chạm: app xếp hàng → báo cáo HID ghi vào tunnel thiết bị | trung vị ~2,0 ms, p95 ~2,7 ms, tối đa ~3,8 ms (480 khung) | `touch_latency_ms` trong `dist\bridge.log` |
-| Video: nhận từ USB → hiện lên màn hình | ~21 ms, 53–57 khung/giây | `d3d_preview timing` trong log lõi video |
+Số đo tham khảo trên một máy thử (iPhone 14, iOS 26.2):
 
-Hai chặng nằm trong iPhone (xử lý chạm rồi vẽ khung mới, mã hoá khung) không đo được từ PC.
+| Chặng | Kết quả |
+|---|---|
+| Chạm: từ lúc ứng dụng nhận đến lúc báo cáo được ghi vào đường truyền tới iPhone | trung vị khoảng 2 ms |
+| Hình: từ lúc nhận qua USB đến lúc hiện lên màn hình (chế độ mặc định cũ, trễ một khung) | khoảng 18–21 ms |
 
-### Một khung trễ trong bộ giải mã (đã sửa, chưa đo lại)
+Tuỳ chọn **Giảm trễ hình** (bật sẵn) bỏ một khung chờ ở bước đọc ảnh từ GPU, tức khoảng 17 ms ở
+60 khung/giây. Nếu hình bị giật khi GPU đang bận (quay, phát trực tiếp), hãy tắt nó trong
+Cài đặt > Hiệu năng. Thời gian iPhone xử lý chạm và mã hoá hình không đo được và không giảm
+được từ phía máy tính.
 
-Trong số ~21 ms ở trên, khoảng 16,7 ms là do bộ giải mã H.264 của Windows giữ lại mỗi khung
-cho tới khi khung kế tiếp tới (log: `video_output` luôn mang mốc thời gian của khung trước;
-khi màn hình gần như đứng yên, độ trễ này bằng cả khoảng cách giữa hai khung, có lúc 50 ms).
-Nguyên nhân: SPS của iPhone không khai báo `bitstream_restriction`, nên bộ giải mã phải giả
-định khung có thể bị sắp xếp lại. Lõi video giờ ghi thêm khai báo `max_num_reorder_frames = 0`
-vào SPS trước khi đưa cho bộ giải mã (`h264::sps_without_reordering`, có test trong
-`tests/h264_tests.cpp`).
+## Build từ mã nguồn
 
-Bản sửa này đã build và qua test, nhưng **chưa được đo trên thiết bị**. Cách kiểm chứng: chạy
-app, rồi trong `%TEMP%\iPhoneMirror-capture.log` so `timestamp` của hai dòng `video_decode` và
-`video_output` cùng số `n`. Bằng nhau là đã hết trễ một khung; lệch 166666 là chưa. Đặt biến
-môi trường `IDESK_H264_KEEP_SPS=1` trước khi chạy để quay về SPS gốc và so sánh.
+Cần Visual Studio 2022 Build Tools (C++), CMake và Python 3.11+.
 
-## Thay đổi so với mã upstream
+```powershell
+git clone https://github.com/tinhnguyen552/iDeskRemote.git
+cd iDeskRemote
+.\scripts\build.ps1
+```
 
-`upstream/` là bản sao iPhoneMirror tại commit `6ad13174` với hai chỗ sửa, đều có ghi chú
-"iDeskRemote" trong mã:
+Script build lõi video, ứng dụng, chạy bộ kiểm thử và tạo thư mục `dist\`. Sau đó:
 
-- `src/Core/src/Media/H264.h`, `H264.cpp`: thêm `sps_without_reordering`.
-- `src/Core/src/Media/MediaFoundationDecoder.cpp`: dùng SPS đã chỉnh cho luồng H.264.
+```powershell
+.\dist\iDeskRemote.exe
+```
 
-Bridge Python không bị sửa; mọi điều chỉnh nằm trong `bridge/idesk_bridge.py`.
+Các tham số hữu ích: `--demo` (xem giao diện, không kết nối thiết bị), `--demo --landscape`,
+`--setup` (chạy lại các bước thiết lập iPhone).
 
-Đóng cửa sổ: app trả lại cấu hình USB cho iPhone, mất khoảng 15 giây chạy ngầm. Mở lại app
-trong lúc đó thì cửa sổ mới sẽ chờ phiên cũ xong.
+## Kiến trúc
 
-## Lưu ý khi dùng
+```
+Bàn phím / chuột ──► iDeskRemote.exe ──► hàng đợi chạm ──► bộ điều khiển (Python) ──► iPhone
+                          ▲                                   (CoreDevice, Universal HID)
+iPhone ──USB──► iPhoneMirror.Core.dll (thu hình, giải mã, vẽ D3D11, âm thanh)
+```
 
-- iPhone phải mở khoá và sáng màn hình: máy đang khoá vẫn kết nối và phát tiếng nhưng không
-  gửi hình, app sẽ báo "sent no picture".
-- Chỉ một cửa sổ chạy tại một thời điểm; mở lần hai sẽ đưa cửa sổ đang chạy lên trước.
-- Nếu iPhone biến mất khỏi Windows sau khi đóng/mở app liên tục, rút và cắm lại cáp.
+| Thư mục | Nội dung |
+|---|---|
+| `app/` | Ứng dụng: cửa sổ, bảng điều khiển, trình sửa map, engine map phím, hàng đợi chạm |
+| `bridge/` | Lớp bọc quanh bộ điều khiển của upstream (tắt đọc clipboard, báo hướng máy, đo độ trễ) |
+| `upstream/` | Bản sao iPhoneMirror: lõi video và bộ điều khiển HID. Các thay đổi: [docs/UPSTREAM_CHANGES.md](docs/UPSTREAM_CHANGES.md) |
+| `scripts/` | Build, cài driver, tạo môi trường bộ điều khiển, tạo icon |
+| `tests/` | Kiểm thử không cần thiết bị: engine map phím, hàng đợi chạm, H.264, giao thức bộ điều khiển |
 
-## Nhật ký khi có sự cố
+## Khắc phục sự cố
 
-- `dist\idesk.log`: trạng thái app và mọi sự kiện bridge trả về.
-- `dist\bridge.log`: chẩn đoán của bridge (stderr).
-- `%TEMP%\iPhoneMirror-capture.log`: lõi video.
+| Hiện tượng | Cách xử lý |
+|---|---|
+| Có tiếng nhưng không có hình | iPhone đang khoá: mở khoá và giữ màn hình sáng |
+| Điều khiển không khởi động | Bấm *Xem hướng dẫn thiết lập* ở nhóm Điều khiển; kiểm tra Tin cậy và Chế độ nhà phát triển |
+| Điểm chạm lệch khi xoay ngang | Cài đặt > Cảm ứng > *Xoay chạm*: chọn tay 0°, 90°, 180° hoặc 270° |
+| iPhone biến mất khỏi Windows sau khi đóng/mở liên tục | Rút và cắm lại cáp |
 
-## Kiểm thử
+Nhật ký: `dist\idesk.log` (ứng dụng), `dist\bridge.log` (bộ điều khiển),
+`%TEMP%\iPhoneMirror-capture.log` (lõi video). Khi báo lỗi, vui lòng xoá UDID và thông tin cá
+nhân khỏi nhật ký trước khi đính kèm.
 
-`scripts\build.ps1` chạy ba bài không cần thiết bị: `idesk_input_tests` (tên phím, đọc/ghi
-map, engine map phím, hàng đợi cảm ứng), `h264_tests` (chỉnh SPS) và `bridge_smoke` (giao thức
-đường ống với bridge giả, mỗi khung được kiểm bằng chính bộ giải mã của bridge thật).
+## Đóng góp
 
-## Giấy phép
+Báo lỗi và đề xuất tính năng qua [Issues](https://github.com/tinhnguyen552/iDeskRemote/issues);
+pull request luôn được hoan nghênh. Hồ sơ map phím cho từng game cũng là một đóng góp hữu ích.
+Trước khi gửi, hãy chạy `.\scripts\build.ps1` để chắc bộ kiểm thử vẫn qua.
 
-iPhoneMirror là GPL-3.0-only; iDeskRemote liên kết và dùng mã đó nên cũng theo GPL-3.0-only.
-Dùng cá nhân không ràng buộc gì thêm; nếu phát hành thì phải kèm mã nguồn theo GPL-3.0.
-Xem `LICENSE` (toàn văn GPL-3.0) và `upstream/THIRD_PARTY_NOTICES.md`.
+## Giấy phép và ghi nhận
+
+iDeskRemote được phát hành theo giấy phép [GPL-3.0-only](LICENSE): bạn được tự do dùng, nghiên
+cứu, sửa đổi và phân phối lại, với điều kiện giữ nguyên giấy phép và công bố mã nguồn của bản
+sửa đổi.
+
+Dự án đứng trên vai của:
+
+- [iPhoneMirror](https://github.com/RayrenSX/iPhoneMirror) của RayrenSX (GPL-3.0-only): lõi thu
+  hình qua USB và bộ điều khiển HID.
+- [pymobiledevice3](https://github.com/doronz88/pymobiledevice3): giao tiếp với thiết bị iOS.
+- [libusb-win32](https://github.com/mcuee/libusb-win32): driver lọc USB.
+
+Danh sách đầy đủ: [upstream/THIRD_PARTY_NOTICES.md](upstream/THIRD_PARTY_NOTICES.md).
+
+iPhone, iOS và AirPlay là nhãn hiệu của Apple Inc. Dự án này không liên kết với Apple và không
+được Apple bảo trợ.

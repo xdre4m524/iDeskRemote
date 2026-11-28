@@ -74,11 +74,24 @@ std::string narrow_ascii(std::wstring_view value) {
 
 // iDeskRemote change (2026-11-28): H.264 parameter sets are handed to the
 // decoder with "no frame reordering" declared (see h264::sps_without_reordering),
-// which removes one frame of decoder latency. IDESK_H264_KEEP_SPS=1 restores
-// the device's original SPS for comparison.
+// so the decoder has no reason to hold a frame back. IDESK_H264_KEEP_SPS=1
+// restores the device's original SPS for comparison. (Device logs later showed
+// that the one-frame delay seen in practice comes from the pipelined GPU
+// readback below, not from the SPS.)
 bool h264_low_delay_sps() noexcept {
     static const bool enabled = !environment_enabled("IDESK_H264_KEEP_SPS");
     return enabled;
+}
+
+// iDeskRemote change (2026-11-28): the capture session asks for a pipelined GPU
+// readback, which returns the previous frame while the current one is copied:
+// one whole frame (16.7 ms at 60 fps) of display latency, measured on a device
+// as video_output timestamps trailing video_decode by exactly one frame.
+// IDESK_IMMEDIATE_READBACK=1 reads each frame back as soon as it is decoded.
+// The trade-off upstream describes still applies: under heavy GPU load the
+// readback can stall, so the app exposes this as a setting.
+bool immediate_readback() noexcept {
+    return environment_enabled("IDESK_IMMEDIATE_READBACK");
 }
 
 std::vector<std::uint8_t> parameter_sets_annex_b(
@@ -1207,7 +1220,10 @@ struct MediaFoundationVideoDecoder::Impl {
     bool waiting_for_random_access{};
 
     explicit Impl(DecoderPreference value, bool pipeline)
-        : preference(value), pipeline_readback(pipeline) {}
+        : preference(value), pipeline_readback(pipeline && !immediate_readback()) {
+        if (pipeline)
+            logging::write(std::format("mf_decoder gpu_readback pipelined={}", pipeline_readback));
+    }
 
     ~Impl() { reset_transform(); }
 

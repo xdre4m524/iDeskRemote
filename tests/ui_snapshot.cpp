@@ -117,6 +117,19 @@ int wmain(int argc, wchar_t** argv) {
     SendMessageW(sidebar.window(), WM_PRINTCLIENT, reinterpret_cast<WPARAM>(dc), PRF_CLIENT);
     GdiFlush();
 
+    // A full repaint runs on the thread that also handles input, so its cost
+    // is input latency whenever the panel changes. Report it.
+    LARGE_INTEGER frequency{}, started{}, finished{};
+    QueryPerformanceFrequency(&frequency);
+    QueryPerformanceCounter(&started);
+    constexpr int Rounds = 40;
+    for (int round = 0; round < Rounds; ++round)
+        SendMessageW(sidebar.window(), WM_PRINTCLIENT, reinterpret_cast<WPARAM>(dc), PRF_CLIENT);
+    GdiFlush();
+    QueryPerformanceCounter(&finished);
+    std::printf("full repaint: %.2f ms\n", static_cast<double>(finished.QuadPart - started.QuadPart) * 1000.0 /
+        static_cast<double>(frequency.QuadPart) / Rounds);
+
     // GDI leaves the alpha byte at zero; PNG needs it opaque.
     const std::size_t count = static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4;
     std::vector<std::uint8_t> pixels(static_cast<std::uint8_t*>(bits), static_cast<std::uint8_t*>(bits) + count);
