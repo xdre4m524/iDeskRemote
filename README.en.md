@@ -10,7 +10,7 @@
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--only-3DA639.svg" alt="GPL-3.0-only"></a>
   <img src="https://img.shields.io/badge/platform-Windows%2010%20%2F%2011%20x64-0078D4.svg" alt="Windows 10 / 11 x64">
-  <img src="https://img.shields.io/badge/iOS-17.4%2B-000000.svg" alt="iOS 17.4+">
+  <img src="https://img.shields.io/badge/iOS-17.4%20%E2%80%93%2026-000000.svg" alt="iOS 17.4 – 26">
   <img src="https://img.shields.io/badge/C%2B%2B-20-00599C.svg" alt="C++20">
 </p>
 
@@ -79,7 +79,7 @@ at gaming and live streaming.
 | | |
 |---|---|
 | PC | Windows 10 / 11 x64 with **Apple Devices** or **iTunes** installed |
-| iPhone | iOS 17.4 or later, a data cable |
+| iPhone | iOS 17.4 to iOS 26, a data cable. **iOS 27 is not supported yet** |
 | For control | **Developer Mode** enabled on the iPhone (the app walks you through it). Not needed for viewing only |
 | Bundled dependency | Python 3.11+ for the input bridge (the app creates its own environment) |
 
@@ -241,6 +241,8 @@ iPhone ──USB──► iPhoneMirror.Core.dll (capture, decode, D3D11 presenta
 | Symptom | What to do |
 |---|---|
 | Sound but no picture | The iPhone is locked: unlock it and keep the screen on |
+| "Does not support iOS 27 yet" | The app has not been able to capture from a phone on iOS 27, so it does not connect. To try anyway, set `allow_unsupported_ios = 1` in `dist\idesk.cfg` |
+| The iPhone "did not answer" when connecting | Restart the iPhone, unlock it and replug; if that does not help, use an Apple/MFi cable or another USB port |
 | Control does not start | Press *Show the setup steps* in the Control card; check Trust and Developer Mode |
 | Touches land rotated in landscape | Settings > Touch > *Turn*: pick 0°, 90°, 180° or 270° |
 | The iPhone disappears from Windows after quick close/reopen cycles | Replug the cable |

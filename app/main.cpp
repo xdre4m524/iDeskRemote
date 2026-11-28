@@ -229,6 +229,7 @@ struct App {
     std::optional<Binding> placing; // a new control being dragged in from the palette
     bool placing_inside{};          // ... and the cursor is over the picture
     bool keymap_dirty{};            // the profile has unsaved changes
+    bool unsupported_shown{};       // the view is telling the user this phone's iOS is not supported
     std::vector<std::uint8_t> typed; // held HID usages forwarded as typing
 
     bool panel_hidden{};
@@ -983,6 +984,32 @@ bool find_device() {
     return false;
 }
 
+// The newest iOS this app is known to work with. On a phone with iOS 27 the
+// capture never starts (the phone accepts the capture configuration and then
+// stays silent), so later versions are reported as unsupported instead of
+// being left to fail with a puzzling error.
+constexpr int NewestSupportedIos = 26;
+
+// Major iOS version out of a device description such as "iPhone15,3 · iOS 27.1"; 0 when unknown.
+int ios_major(const std::wstring& model) {
+    const auto marker = model.find(L"iOS ");
+    return marker == std::wstring::npos ? 0 : _wtoi(model.c_str() + marker + 4);
+}
+
+bool ios_unsupported(const std::wstring& model) {
+    return ios_major(model) > NewestSupportedIos && !app->config.allow_unsupported_ios;
+}
+
+Text unsupported_ios_text() {
+    const auto marker = app->device_model.find(L"iOS ");
+    const std::wstring version = marker == std::wstring::npos ? L"iOS" : app->device_model.substr(marker);
+    const std::wstring newest = std::to_wstring(NewestSupportedIos);
+    return {L"iDeskRemote chưa hỗ trợ iOS " + std::to_wstring(NewestSupportedIos + 1) + L".\n\nMáy này đang chạy " +
+            version + L". Hiện app dùng được với iOS 17.4 đến iOS " + newest + L".",
+        L"iDeskRemote does not support iOS " + std::to_wstring(NewestSupportedIos + 1) + L" yet.\n\nThis phone runs " +
+            version + L". The app currently works with iOS 17.4 to iOS " + newest + L"."};
+}
+
 const Text RetryHint{L"\n\nBấm “Kết nối” để thử lại.", L"\n\nPress “Connect” to try again."};
 const Text NotConnected{L"Chưa kết nối.\n\nBấm “Kết nối” ở bảng bên trái để bắt đầu.",
     L"Not connected.\n\nPress “Connect” in the panel on the left to start."};
@@ -1148,6 +1175,22 @@ void poll_status() {
         // Keep the device card current; connect when asked to.
         if (app->busy || app->device_poll++ % 4 != 0) return;
         const bool found = find_device();
+        // A phone on an iOS version the app cannot work with is reported as
+        // such: no setup steps, no capture attempt.
+        const bool unsupported = found && ios_unsupported(app->device_model);
+        if (unsupported != app->unsupported_shown) {
+            app->unsupported_shown = unsupported;
+            if (unsupported) {
+                app->phase = Phase::Idle;
+                set_status(unsupported_ios_text());
+            } else if (app->phase == Phase::Idle) {
+                set_status(NotConnected);
+            }
+        }
+        if (unsupported) {
+            update_ui();
+            return;
+        }
         // A phone that has never been set up here gets walked through it
         // (trust, Developer Mode, driver) before anything else.
         if (found && !device_known(app->udid) && app->udid != app->setup.skipped_udid) start_setup(true);
@@ -1178,12 +1221,26 @@ void poll_status() {
     } else if (status.state == im::CaptureState::Error || status.state == im::CaptureState::Stopped) {
         if (app->busy) return; // another job is finishing; handle this on the next poll
         const std::wstring message = status.message;
+        // The phone switched to the capture configuration and then never
+        // spoke on it. That is a state of the phone, not of this PC; the
+        // remedy the video core's authors found is a restart of the phone,
+        // failing that another cable.
+        const bool silent_phone = message.find(L"sent no PING") != std::wstring::npos;
         // A locked iPhone (screen off) connects and plays audio but sends no picture.
         const Text reason = status.failure_kind == im::CaptureFailureKind::NoVideoFrames
             ? Text{L"iPhone đã kết nối nhưng không gửi hình.\n\nCó thể máy đang khoá: hãy mở khoá và "
                    L"giữ màn hình sáng.",
                    L"The iPhone connected but sent no picture.\n\nIt is probably locked: unlock it "
                    L"and keep the screen on."}
+            : silent_phone
+            ? Text{L"iPhone đã nhận chế độ thu hình nhưng không trả lời.\n\n"
+                   L"1. Khởi động lại iPhone, mở khoá rồi cắm lại cáp.\n"
+                   L"2. Nếu vẫn vậy: đổi sang cáp Apple hoặc cáp MFi, hoặc cổng USB khác.\n"
+                   L"3. Giữ máy mở khoá và màn hình sáng trong lúc kết nối.",
+                   L"The iPhone accepted the capture mode but did not answer.\n\n"
+                   L"1. Restart the iPhone, unlock it and plug the cable back in.\n"
+                   L"2. If that does not help: use an Apple or MFi cable, or another USB port.\n"
+                   L"3. Keep the phone unlocked with its screen on while connecting."}
             : Text{L"Thu hình đã dừng.\n" + message, L"The screen capture stopped.\n" + message};
         disconnect(Phase::Failed, {reason.vi + RetryHint.vi, reason.en + RetryHint.en});
         return;
@@ -1498,8 +1555,11 @@ void build_main_page(Panel& panel) {
         : searching ? panel.button(IdConnect, tr(L"Dừng tìm", L"Stop looking"), icon::Close, 1)
                     : panel.button(IdConnect, tr(L"Kết nối", L"Connect"), icon::Link, 1);
     connect_button.primary = app->phase != Phase::Running && !searching;
-    connect_button.enabled = !app->busy && !app->demo && app->phase != Phase::WaitingForPrevious &&
+    const bool unsupported = ios_unsupported(app->device_model);
+    connect_button.enabled = !app->busy && !app->demo && !unsupported && app->phase != Phase::WaitingForPrevious &&
         app->phase != Phase::Starting && app->phase != Phase::Stopping;
+    if (unsupported)
+        panel.items.push_back({ui::Kind::Note, 0, tr(unsupported_ios_text()), {}, true});
 
     panel.section(tr(L"Màn hình", L"Screen"));
     wchar_t picture[64] = L"—";
@@ -2136,7 +2196,8 @@ void on_setup_snapshot(SetupSnapshot* raw) {
     app->device_model = snapshot->model;
     // A phone that has not been through the one-time setup gets its steps,
     // even on a routine launch.
-    if (snapshot->phone && !device_known(snapshot->udid)) app->setup.wizard = true;
+    if (snapshot->phone && !device_known(snapshot->udid) && !ios_unsupported(snapshot->model))
+        app->setup.wizard = true;
     rebuild_setup_panel();
 }
 
@@ -3154,6 +3215,14 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR command_line, int show)
         app->fps = 60;
         set_status({L"Chế độ xem thử giao diện.\nKhông kết nối tới iPhone.",
             L"Interface demo.\nNot connected to an iPhone."});
+        if (std::wcsstr(command_line, L"--ios27")) {
+            // "--demo --ios27": what the owner of an unsupported phone sees.
+            app->phase = Phase::Idle;
+            app->streaming = false;
+            app->device_model = L"iPhone15,3 · iOS 27.1";
+            app->unsupported_shown = true;
+            set_status(unsupported_ios_text());
+        }
     } else {
         // Every launch opens on the check screen; the first one (or --setup)
         // also walks through the phone steps.

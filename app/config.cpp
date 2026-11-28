@@ -105,6 +105,7 @@ Config load_config(const std::wstring& directory) {
         else if (key == L"edge_swipe") config.edge_swipe = to_int(value, 0, 1, 1);
         else if (key == L"low_latency_video") config.low_latency_video = to_int(value, 0, 1, 1);
         else if (key == L"key_hints") config.key_hints = to_int(value, 0, 1, 0);
+        else if (key == L"allow_unsupported_ios") config.allow_unsupported_ios = to_int(value, 0, 1, 0);
         else if (key == L"known_devices") config.known_devices = value;
         else if (key == L"setup_done") config.legacy_setup_done = to_int(value, 0, 1, 0);
         else if (key == L"window_scale") config.window_scale = to_int(value, 0, 100, 0);
@@ -166,6 +167,8 @@ void save_config(const std::wstring& directory, const Config& config) {
          << L"low_latency_video = " << config.low_latency_video << L"\n\n"
          << L"# 1: keep the key hints faintly visible over the picture while playing.\n"
          << L"key_hints = " << config.key_hints << L"\n\n"
+         << L"# iOS 27 and later are reported as unsupported and not connected to. 1 = try anyway.\n"
+         << L"allow_unsupported_ios = " << config.allow_unsupported_ios << L"\n\n"
          << L"# Pop-out view window: the picture's long edge in pixels (0 = automatic) and last position.\n"
          << L"popout_size = " << config.popout_size << L"\n";
     if (config.popout_placed)

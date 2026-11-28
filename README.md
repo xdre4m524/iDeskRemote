@@ -10,7 +10,7 @@
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--only-3DA639.svg" alt="GPL-3.0-only"></a>
   <img src="https://img.shields.io/badge/platform-Windows%2010%20%2F%2011%20x64-0078D4.svg" alt="Windows 10 / 11 x64">
-  <img src="https://img.shields.io/badge/iOS-17.4%2B-000000.svg" alt="iOS 17.4+">
+  <img src="https://img.shields.io/badge/iOS-17.4%20%E2%80%93%2026-000000.svg" alt="iOS 17.4 – 26">
   <img src="https://img.shields.io/badge/C%2B%2B-20-00599C.svg" alt="C++20">
 </p>
 
@@ -77,7 +77,7 @@ tập trung vào chơi game và phát trực tiếp.
 | | |
 |---|---|
 | Máy tính | Windows 10 / 11 x64, đã cài **Apple Devices** hoặc **iTunes** |
-| iPhone | iOS 17.4 trở lên, cáp truyền dữ liệu |
+| iPhone | iOS 17.4 đến iOS 26, cáp truyền dữ liệu. **iOS 27 chưa được hỗ trợ** |
 | Để điều khiển | Bật **Chế độ nhà phát triển** trên iPhone (ứng dụng có hướng dẫn từng bước). Chỉ xem hình thì không cần |
 | Phần mềm đi kèm | Python 3.11+ cho bộ điều khiển (ứng dụng tự tạo môi trường riêng) |
 
@@ -238,6 +238,8 @@ iPhone ──USB──► iPhoneMirror.Core.dll (thu hình, giải mã, vẽ D3D
 | Hiện tượng | Cách xử lý |
 |---|---|
 | Có tiếng nhưng không có hình | iPhone đang khoá: mở khoá và giữ màn hình sáng |
+| Báo "chưa hỗ trợ iOS 27" | Ứng dụng chưa thu được hình từ máy chạy iOS 27 nên không kết nối. Muốn tự thử, đặt `allow_unsupported_ios = 1` trong `dist\idesk.cfg` |
+| Báo iPhone "không trả lời" khi kết nối | Khởi động lại iPhone, mở khoá rồi cắm lại; nếu vẫn vậy, đổi sang cáp Apple/MFi hoặc cổng USB khác |
 | Điều khiển không khởi động | Bấm *Xem hướng dẫn thiết lập* ở nhóm Điều khiển; kiểm tra Tin cậy và Chế độ nhà phát triển |
 | Điểm chạm lệch khi xoay ngang | Cài đặt > Cảm ứng > *Xoay chạm*: chọn tay 0°, 90°, 180° hoặc 270° |
 | iPhone biến mất khỏi Windows sau khi đóng/mở liên tục | Rút và cắm lại cáp |
