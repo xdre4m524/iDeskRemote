@@ -85,7 +85,7 @@ Hai nút tròn ở đầu bảng: bánh răng mở trang **Cài đặt**, mũi t
 
 ### Trang Cài đặt
 
-![Theme sáng](docs/ui-light.png)
+![Theme sáng](docs/setting-ui.png)
 
 | Nhóm | Thiết lập |
 |---|---|
