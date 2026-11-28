@@ -9,6 +9,7 @@
 #include <windowsx.h>
 #include <mmsystem.h>
 #include <shellapi.h>
+#include <commdlg.h>
 #include <dwmapi.h>
 #include <objbase.h>
 
@@ -19,6 +20,7 @@
 #include "keymap.h"
 #include "overlay.h"
 #include "pointer.h"
+#include "gamepad.h"
 #include "resource.h"
 #include "screenshot.h"
 #include "ui.h"
@@ -56,6 +58,8 @@ constexpr UINT_PTR TimerMapper = 2; // drives timed bindings (rapid fire, swipes
 constexpr UINT_PTR TimerWheel = 3;
 constexpr UINT_PTR TimerSetup = 4;
 constexpr UINT_PTR TimerPointer = 5;
+constexpr UINT_PTR TimerPad = 6;  // reads the gamepad
+constexpr UINT_PTR TimerTest = 7; // redraws the touch test view
 constexpr int MouseContact = 0;
 constexpr int WheelContact = 3;
 // One wheel notch drags the finger this fraction of the picture height.
@@ -100,7 +104,10 @@ enum Id : int {
     // Key map editor page
     IdEditDone, IdNewProfile, IdDeleteBinding, IdSpecialKey, IdTapMode,
     IdSize, IdSensitivity, IdTurboRate, IdDuration, IdBoost, IdReach,
-    IdSlotFirst, IdSlotLast = IdSlotFirst + SlotExtra,
+    IdUndo, IdRedo, IdRename, IdDrag, IdPress, IdCast, IdSensY, IdInvert, IdAdsSens, IdLayerOf,
+    IdSceneTarget, IdSceneMode, IdMacroMs, IdLoop, IdAddPoint, IdRemovePoint, IdRamp, IdPad, IdTouchTest,
+    IdEditLayerFirst, IdEditLayerLast = IdEditLayerFirst + LayerCount - 1,
+    IdSlotFirst, IdSlotLast = IdSlotFirst + SlotAlt,
     IdAddFirst, IdAddLast = IdAddFirst + 15,
 };
 // Editor: nothing is being dragged.
@@ -154,7 +161,24 @@ class DeviceSink final : public TouchSink {
 public:
     explicit DeviceSink(Bridge& bridge) : bridge_(bridge) {}
     void set_turns(int turns) noexcept { turns_ = turns & 3; }
+    // A finger the app is sending, in picture coordinates (for the touch test view).
+    struct Finger {
+        int id;
+        float x, y;
+        bool down;
+        ULONGLONG changed;
+    };
+    [[nodiscard]] const std::vector<Finger>& fingers() const noexcept { return fingers_; }
+    // Lifted fingers stay visible for a moment, then are forgotten.
+    void forget_lifted(ULONGLONG now) {
+        std::erase_if(fingers_, [now](const Finger& finger) { return !finger.down && now - finger.changed > 180; });
+    }
     void touch(const TouchEvent& event, int delay_ms = 0) override {
+        const auto known = std::find_if(fingers_.begin(), fingers_.end(),
+            [&](const Finger& finger) { return finger.id == event.id; });
+        const Finger finger{event.id, event.x, event.y, event.action != TouchAction::Up, GetTickCount64()};
+        if (known != fingers_.end()) *known = finger;
+        else if (event.action == TouchAction::Down && fingers_.size() < 16) fingers_.push_back(finger);
         TouchEvent mapped = event;
         switch (turns_) {
         case 1: mapped.x = 1 - event.y; mapped.y = event.x; break;
@@ -168,6 +192,7 @@ public:
 private:
     Bridge& bridge_;
     int turns_{};
+    std::vector<Finger> fingers_;
 };
 
 struct App {
@@ -224,6 +249,17 @@ struct App {
     // Key map editor (while edit_mode).
     int edit_selected{-1};          // a binding's index, OriginIndex, or -1
     int edit_slot{};                // the key slot the next key press is assigned to
+    int edit_layer{1};              // the key layer the editor shows and adds to
+    KeyCode edit_mod{};             // a modifier held in the editor, waiting to see what follows
+    bool edit_mod_used{};           // ... and it has been used in a combination (or a shortcut)
+    std::vector<KeyMap> undo, redo; // editor history
+    int undo_tag{};                 // which adjustment the last history entry was for
+    ULONGLONG undo_time{};
+    int shown_layer{1};             // the key layer last reported while playing
+    bool typing_shown{};            // ... and whether the keyboard was reported as typing
+    bool placing_cross{};           // the control being dragged in is the four-button cross
+    bool touch_test{};              // draw the fingers being sent over the picture
+    PadState pad;                   // the gamepad as last read
     int drag_part{NoDrag};          // what the mouse is dragging: PartBody or PartEnd
     float drag_dx{}, drag_dy{};     // from the cursor to the dragged point
     std::optional<Binding> placing; // a new control being dragged in from the palette
@@ -469,7 +505,8 @@ void refresh_overlay() {
     // Outside the editor the map is only drawn (faintly) when asked for.
     const bool hints = !app->edit_mode && app->config.key_hints && app->mapping_on && !app->setup.active &&
         (app->streaming || app->demo) && !app->keymap.items.empty() && !IsIconic(app->main);
-    if (!app->edit_mode && !hints) {
+    const bool test = !app->edit_mode && app->touch_test && !app->setup.active && !IsIconic(app->main);
+    if (!app->edit_mode && !hints && !test) {
         app->overlay.hide();
         return;
     }
@@ -477,9 +514,14 @@ void refresh_overlay() {
     MapWindowPoints(app->video, nullptr, reinterpret_cast<POINT*>(&picture), 2);
     OverlayScene scene;
     scene.editing = app->edit_mode;
+    scene.layer = app->mapper.layer();
+    scene.test = test;
+    if (test)
+        for (const auto& finger : app->sink.fingers()) scene.contacts.push_back({finger.x, finger.y, finger.down});
     if (app->edit_mode) {
         scene.selected = app->edit_selected;
         scene.slot = app->edit_slot;
+        scene.layer = app->edit_layer;
         if (app->placing && app->placing_inside) scene.ghost = app->placing;
         scene.hint = app->placing
             ? tr(L"Thả vào vị trí của nút trên màn hình", L"Drop it on the button's place on the screen")
@@ -491,7 +533,8 @@ void refresh_overlay() {
     }
     app->overlay.set_labels({tr(L"bật/tắt", L"toggle"), tr(L"liên tục", L"rapid"), tr(L"bấm nhanh", L"quick tap"),
         tr(L"chạy nhanh", L"sprint"), tr(L"vùng ngắm", L"look area"), tr(L"thả chuột", L"free cursor"),
-        tr(L"huỷ chiêu", L"cancel"), tr(L"vuốt", L"swipe"), tr(L"nhân vật", L"character")});
+        tr(L"huỷ chiêu", L"cancel"), tr(L"vuốt", L"swipe"), tr(L"nhân vật", L"character"), tr(L"lớp", L"layer"),
+        tr(L"chuỗi chạm", L"sequence"), tr(L"chụm / xoè", L"pinch"), tr(L"gõ chữ", L"chat")});
     app->overlay.set_accent(accent());
     app->overlay.show(picture, app->keymap, scene);
 }
@@ -549,6 +592,20 @@ void update_mapper_timer() {
         KillTimer(app->main, TimerMapper);
 }
 
+// A profile set up on a picture of another shape (another phone, an iPad) is
+// refitted to this one: controls keep their distance from the screen edges.
+void fit_keymap_to_picture() {
+    if (!app->video_width || !app->video_height || app->keymap.aspect <= 0) return;
+    const float aspect = static_cast<float>(app->video_width) / static_cast<float>(app->video_height);
+    if (std::abs(aspect / app->keymap.aspect - 1.0F) < 0.01F) return;
+    const float before = app->keymap.aspect;
+    if (!app->keymap.adapt(aspect)) return; // the other orientation: not the screen it was made for
+    app->mapper.set_map(app->keymap);
+    app->keymap_dirty = true;
+    log_line("keymap refitted from aspect " + std::to_string(before) + " to " + std::to_string(aspect));
+    notify(tr(L"Đã khớp hồ sơ với tỉ lệ màn hình này", L"Profile refitted to this screen shape"));
+}
+
 void load_keymap() {
     std::ifstream file(app->config.keymap, std::ios::binary);
     KeyMap map;
@@ -566,6 +623,7 @@ void load_keymap() {
     app->keymap = map;
     app->keymap_dirty = false;
     app->mapper.set_map(app->keymap);
+    fit_keymap_to_picture();
     update_mapper_timer();
     log_line("keymap: " + std::to_string(map.items.size()) + " bindings, stick=" +
         std::to_string(map.count(BindingType::Stick)) + " look=" + std::to_string(map.count(BindingType::Look)) +
@@ -649,6 +707,10 @@ void on_wheel(float dx, float dy, POINT screen) {
 void release_inputs() {
     lift_wheel();
     app->mapper.release_all();
+    if (app->shown_layer != 1) {
+        app->shown_layer = 1;
+        refresh_overlay();
+    }
     app->mapper.set_look_active(false);
     apply_look_capture();
     if (app->pointer.active()) {
@@ -677,6 +739,10 @@ void set_edit_mode(bool enabled) {
     app->drag_part = NoDrag;
     app->placing.reset();
     app->placing_inside = false;
+    app->edit_layer = 1;
+    app->edit_mod = KeyNone;
+    app->undo.clear();
+    app->redo.clear();
     if (enabled) {
         // The editor's palette lives in the panel.
         app->settings_page = false;
@@ -709,18 +775,24 @@ void set_mapping(bool enabled) {
 struct PaletteEntry {
     BindingType type;
     TapMode mode;
-    Text label;
+    int art;    // the illustration on its palette button
+    Text label; // short: three buttons share a row
 };
 const PaletteEntry Palette[]{
-    {BindingType::Tap, TapMode::Hold, {L"Chạm / giữ", L"Tap / hold"}},
-    {BindingType::Tap, TapMode::Toggle, {L"Bật / tắt", L"Toggle"}},
-    {BindingType::Tap, TapMode::Turbo, {L"Bắn liên tục", L"Rapid fire"}},
-    {BindingType::Tap, TapMode::Click, {L"Bấm nhanh", L"Quick tap"}},
-    {BindingType::Stick, TapMode::Hold, {L"Cần di chuyển", L"Move stick"}},
-    {BindingType::Look, TapMode::Hold, {L"Ngắm bằng chuột", L"Mouse look"}},
-    {BindingType::Aim, TapMode::Hold, {L"Kỹ năng định hướng", L"Aimed skill"}},
-    {BindingType::Cancel, TapMode::Hold, {L"Huỷ chiêu", L"Cancel skill"}},
-    {BindingType::Swipe, TapMode::Hold, {L"Vuốt", L"Swipe"}},
+    {BindingType::Tap, TapMode::Hold, ui::ArtTap, {L"Chạm / giữ", L"Tap / hold"}},
+    {BindingType::Tap, TapMode::Toggle, ui::ArtToggle, {L"Bật / tắt", L"Toggle"}},
+    {BindingType::Tap, TapMode::Turbo, ui::ArtTurbo, {L"Bắn liên tục", L"Rapid fire"}},
+    {BindingType::Tap, TapMode::Click, ui::ArtClick, {L"Bấm nhanh", L"Quick tap"}},
+    {BindingType::Stick, TapMode::Hold, ui::ArtStick, {L"Cần di chuyển", L"Move stick"}},
+    {BindingType::Look, TapMode::Hold, ui::ArtLook, {L"Ngắm chuột", L"Mouse look"}},
+    {BindingType::Aim, TapMode::Hold, ui::ArtAim, {L"Kỹ năng", L"Aimed skill"}},
+    {BindingType::Cancel, TapMode::Hold, ui::ArtCancel, {L"Huỷ chiêu", L"Cancel skill"}},
+    {BindingType::Swipe, TapMode::Hold, ui::ArtSwipe, {L"Vuốt", L"Swipe"}},
+    {BindingType::Scene, TapMode::Hold, ui::ArtScene, {L"Đổi lớp", L"Switch layer"}},
+    {BindingType::Macro, TapMode::Hold, ui::ArtMacro, {L"Chuỗi chạm", L"Sequence"}},
+    {BindingType::Pinch, TapMode::Hold, ui::ArtPinch, {L"Chụm / xoè", L"Pinch"}},
+    {BindingType::Chat, TapMode::Hold, ui::ArtChat, {L"Gõ chữ", L"Chat"}},
+    {BindingType::Tap, TapMode::Hold, ui::ArtCross, {L"Chữ thập", L"Cross"}}, // four buttons at once
 };
 
 // Slider ranges of the editor's settings.
@@ -730,7 +802,8 @@ struct Range {
     [[nodiscard]] float from_slider(float position) const { return low + std::clamp(position, 0.0F, 1.0F) * (high - low); }
 };
 constexpr Range PadSize{0.02F, 0.20F}, LookSize{0.08F, 0.45F}, LookSensitivity{0.2F, 4.0F}, TurboRate{2.0F, 20.0F},
-    SwipeDuration{40.0F, 600.0F}, SprintBoost{1.0F, 3.0F}, AimReach{0.08F, 0.6F};
+    SwipeDuration{40.0F, 600.0F}, SprintBoost{1.0F, 3.0F}, AimReach{0.08F, 0.6F}, LookVertical{0.3F, 2.0F},
+    AdsFactor{0.2F, 1.0F}, MacroStep{40.0F, 600.0F}, StickRamp{0.0F, 600.0F}, PinchSize{0.04F, 0.35F};
 
 Binding* selected_binding() {
     return app->edit_selected >= 0 && app->edit_selected < static_cast<int>(app->keymap.items.size())
@@ -739,11 +812,45 @@ Binding* selected_binding() {
 
 int first_slot(BindingType type) { return type == BindingType::Stick ? SlotUp : SlotKey; }
 
+// Remembers the profile as it is now, so the change about to be made can be
+// undone. A run of the same adjustment (`tag`: a slider being dragged, wheel
+// notches) is one step.
+void editor_checkpoint(int tag = 0) {
+    const ULONGLONG now = GetTickCount64();
+    const bool same_run = tag != 0 && tag == app->undo_tag && now - app->undo_time < 900;
+    app->undo_tag = tag;
+    app->undo_time = now;
+    if (same_run || (!app->undo.empty() && app->undo.back() == app->keymap)) return;
+    app->undo.push_back(app->keymap);
+    if (app->undo.size() > 80) app->undo.erase(app->undo.begin());
+    app->redo.clear();
+}
+
 // The profile changed: redraw, and save it shortly (see poll_status).
 void editor_changed() {
+    // It now fits the picture it was arranged on; remember that shape.
+    if (app->video_width && app->video_height)
+        app->keymap.aspect = static_cast<float>(app->video_width) / static_cast<float>(app->video_height);
     app->keymap_dirty = true;
     refresh_overlay();
     update_ui();
+}
+
+// Ctrl+Z / Ctrl+Y.
+void editor_undo(bool redo) {
+    auto& from = redo ? app->redo : app->undo;
+    auto& to = redo ? app->undo : app->redo;
+    while (!from.empty() && from.back() == app->keymap) from.pop_back(); // a checkpoint nothing followed
+    if (from.empty()) {
+        update_ui();
+        return;
+    }
+    to.push_back(app->keymap);
+    app->keymap = std::move(from.back());
+    from.pop_back();
+    app->undo_tag = 0;
+    if (!selected_binding() && app->edit_selected != OriginIndex) app->edit_selected = -1;
+    editor_changed();
 }
 
 void editor_select(int index, int part) {
@@ -753,15 +860,21 @@ void editor_select(int index, int part) {
         app->edit_slot = binding ? first_slot(binding->type) : SlotKey;
     }
     if (const auto* binding = selected_binding();
-        binding && part >= SlotKey && part <= SlotExtra && has_slot(binding->type, part))
+        binding && part >= SlotKey && part <= SlotAlt && has_slot(binding->type, part))
         app->edit_slot = part;
 }
 
-void editor_assign(KeyCode key) {
+// Gives the highlighted slot of the selected control a key. `mod` (a
+// modifier held at the time) makes it a combination such as Ctrl+1; only a
+// button's main key can be one.
+void editor_assign(KeyCode key, KeyCode mod = KeyNone) {
     auto* binding = selected_binding();
     if (!binding) return;
+    editor_checkpoint();
     if (!has_slot(binding->type, app->edit_slot)) app->edit_slot = first_slot(binding->type);
     slot_key(*binding, app->edit_slot) = key;
+    if (app->edit_slot == SlotKey && takes_press_style(binding->type))
+        binding->mod = key == KeyNone || mod == key ? KeyNone : mod;
     // A stick is filled in one go: up, left, down, right.
     if (key != KeyNone && binding->type == BindingType::Stick && app->edit_slot >= SlotUp &&
         app->edit_slot < SlotUp + 3)
@@ -770,18 +883,23 @@ void editor_assign(KeyCode key) {
 }
 
 void editor_delete() {
+    if (app->edit_selected != OriginIndex && !selected_binding()) return;
+    editor_checkpoint();
     if (app->edit_selected == OriginIndex) {
         app->keymap.origin_x = app->keymap.origin_y = 0.5F;
-    } else if (selected_binding()) {
+    } else {
         app->keymap.items.erase(app->keymap.items.begin() + app->edit_selected);
         app->edit_selected = -1;
-    } else {
-        return;
     }
     editor_changed();
 }
 
-void editor_add(const Binding& binding) {
+void editor_add(Binding binding) {
+    editor_checkpoint();
+    // Added while looking at layer 2-4, a control belongs to that layer;
+    // from the normal view it works everywhere. A layer switch must always
+    // be reachable, or there would be no way back.
+    binding.layer = binding.type == BindingType::Scene || app->edit_layer == 1 ? 0 : app->edit_layer;
     const int index = app->keymap.add(binding);
     app->edit_selected = -1; // so the selection below also resets the key slot
     editor_select(index, PartBody);
@@ -792,19 +910,23 @@ void editor_add(const Binding& binding) {
 void editor_resize(float notches) {
     auto* binding = selected_binding();
     if (!binding) return;
+    if (binding->type != BindingType::Stick && binding->type != BindingType::Aim &&
+        binding->type != BindingType::Look && binding->type != BindingType::Pinch) return;
+    editor_checkpoint(1);
     const auto scale = [&](const Range& range) {
         binding->radius = std::clamp(binding->radius * (1.0F + 0.08F * notches), range.low, range.high);
     };
     if (binding->type == BindingType::Stick || binding->type == BindingType::Aim) scale(PadSize);
     else if (binding->type == BindingType::Look) scale(LookSize);
+    else if (binding->type == BindingType::Pinch) scale(PinchSize);
     else return;
     editor_changed();
 }
 
 void editor_mouse_down(POINT point) {
     const RECT picture = picture_rect();
-    const auto hit = Overlay::hit(app->keymap, picture.right - picture.left, picture.bottom - picture.top,
-        GetDpiForWindow(app->video), {point.x - picture.left, point.y - picture.top});
+    const auto hit = Overlay::hit(app->keymap, app->edit_layer, picture.right - picture.left,
+        picture.bottom - picture.top, GetDpiForWindow(app->video), {point.x - picture.left, point.y - picture.top});
     float x = 0, y = 0;
     if (hit.index == -1 || !to_picture(point, true, x, y)) {
         app->edit_selected = -1;
@@ -813,10 +935,15 @@ void editor_mouse_down(POINT point) {
         return;
     }
     editor_select(hit.index, hit.part);
-    app->drag_part = hit.part == PartEnd ? PartEnd : PartBody;
+    editor_checkpoint(); // dragging it is a change that can be undone
+    app->drag_part = hit.part == PartEnd || hit.part >= PartPath ? hit.part : PartBody;
     const auto* binding = selected_binding();
-    const float grabbed_x = !binding ? app->keymap.origin_x : app->drag_part == PartEnd ? binding->x2 : binding->x;
-    const float grabbed_y = !binding ? app->keymap.origin_y : app->drag_part == PartEnd ? binding->y2 : binding->y;
+    const std::size_t path = app->drag_part >= PartPath ? 2 * static_cast<std::size_t>(app->drag_part - PartPath) : 0;
+    const bool on_path = binding && app->drag_part >= PartPath && path + 1 < binding->path.size();
+    const float grabbed_x = !binding ? app->keymap.origin_x : on_path ? binding->path[path]
+        : app->drag_part == PartEnd ? binding->x2 : binding->x;
+    const float grabbed_y = !binding ? app->keymap.origin_y : on_path ? binding->path[path + 1]
+        : app->drag_part == PartEnd ? binding->y2 : binding->y;
     app->drag_dx = grabbed_x - x;
     app->drag_dy = grabbed_y - y;
     SetCapture(app->video);
@@ -836,7 +963,14 @@ void editor_mouse_move(POINT point) {
     x = std::clamp(x + app->drag_dx, 0.02F, 0.98F);
     y = std::clamp(y + app->drag_dy, 0.02F, 0.98F);
     if (auto* binding = selected_binding()) {
-        if (app->drag_part == PartEnd) {
+        if (app->drag_part >= PartPath) {
+            // One of a macro's later points; each is a button of its own.
+            const std::size_t path = 2 * static_cast<std::size_t>(app->drag_part - PartPath);
+            if (path + 1 < binding->path.size()) {
+                binding->path[path] = x;
+                binding->path[path + 1] = y;
+            }
+        } else if (app->drag_part == PartEnd) {
             binding->x2 = x;
             binding->y2 = y;
         } else {
@@ -867,6 +1001,23 @@ void editor_mouse_up() {
             const auto count = static_cast<int>(app->keymap.items.size());
             binding = make_binding(binding.type, 0.5F + 0.07F * static_cast<float>(count % 5 - 2),
                 0.5F + 0.06F * static_cast<float>(count / 5 % 3 - 1), binding.mode);
+        }
+        if (app->placing_cross) {
+            // Four separate buttons around the drop point, on the arrow keys.
+            app->placing_cross = false;
+            const float aspect = app->video_height
+                ? static_cast<float>(app->video_width) / static_cast<float>(app->video_height) : 1.0F;
+            const float reach = 0.045F;
+            static constexpr struct { const char* key; float dx, dy; } Arms[]{
+                {"Up", 0, -1}, {"Left", -1, 0}, {"Down", 0, 1}, {"Right", 1, 0}};
+            const float x = binding.x, y = binding.y;
+            for (const auto& arm : Arms) {
+                Binding button = make_binding(BindingType::Tap, std::clamp(x + arm.dx * reach, 0.02F, 0.98F),
+                    std::clamp(y + arm.dy * reach * aspect, 0.02F, 0.98F));
+                button.key = key_from_name(arm.key);
+                editor_add(button);
+            }
+            return;
         }
         editor_add(binding);
         return;
@@ -902,9 +1053,10 @@ void select_profile(const std::wstring& path) {
 // button layouts only roughly: every phone and every player's layout
 // differs, so they are meant to be dragged into place in the editor.
 constexpr char ShooterTemplate[] =
+    "aspect 2.1641\n"
     "stick W A S D 0.1500 0.7200 0.0500 sprint=LShift boost=1.80\n"
-    "look Backtick 0.6200 0.4500 1.00 range=0.220 free=LAlt\n"
-    "tap MouseLeft 0.8600 0.6600\n"   // fire
+    "look Backtick 0.6200 0.4500 1.00 range=0.220 free=LAlt ads=MouseRight ads_sens=0.60\n"
+    "tap MouseLeft 0.8600 0.6600 drag=1 name=Fire\n"   // fire; the mouse drags it to hold the aim
     "tap MouseRight 0.9300 0.4900\n"  // aim down sights
     "tap Space 0.9400 0.7000\n"       // jump
     "tap C 0.8700 0.8800\n"           // crouch
@@ -917,8 +1069,9 @@ constexpr char ShooterTemplate[] =
     "tap Tab 0.0500 0.9200\n"         // backpack
     "tap M 0.9500 0.0900\n";          // map
 constexpr char MobaTemplate[] =
+    "aspect 2.1641\n"
     "origin 0.5000 0.5000\n"
-    "stick W A S D 0.1600 0.7400 0.0550\n"
+    "stick W A S D 0.1600 0.7400 0.0550 mouse=MouseRight\n"   // WASD, or hold the right button to walk to the cursor
     "tap Space 0.8900 0.8200\n"                     // basic attack
     "aim Q 0.7300 0.8700 0.0450 reach=0.250\n"      // skill 1
     "aim E 0.7900 0.6700 0.0450 reach=0.250\n"      // skill 2
@@ -930,6 +1083,64 @@ constexpr char MobaTemplate[] =
     "tap F 0.6200 0.9100\n"                         // summoner spell
     "tap G 0.5400 0.9100\n"                         // heal
     "tap B 0.4600 0.9100\n";                        // recall
+
+// A file dialog for key map profiles; returns an empty string when cancelled.
+std::wstring pick_profile_file(bool save, const std::wstring& suggested) {
+    wchar_t path[MAX_PATH]{};
+    wcsncpy_s(path, suggested.c_str(), _TRUNCATE);
+    const std::wstring library = app->directory + L"\\profiles";
+    OPENFILENAMEW dialog{};
+    dialog.lStructSize = sizeof(dialog);
+    dialog.hwndOwner = host_window();
+    dialog.lpstrFilter = L"iDeskRemote key map (*.txt)\0*.txt\0\0";
+    dialog.lpstrFile = path;
+    dialog.nMaxFile = static_cast<DWORD>(std::size(path));
+    dialog.lpstrDefExt = L"txt";
+    // Importing starts in the profiles shipped with the app, when they are there.
+    if (!save && GetFileAttributesW(library.c_str()) != INVALID_FILE_ATTRIBUTES) dialog.lpstrInitialDir = library.c_str();
+    dialog.Flags = OFN_NOCHANGEDIR | OFN_PATHMUSTEXIST | (save ? OFN_OVERWRITEPROMPT : OFN_FILEMUSTEXIST);
+    const BOOL chosen = save ? GetSaveFileNameW(&dialog) : GetOpenFileNameW(&dialog);
+    return chosen ? std::wstring(path) : std::wstring();
+}
+
+void import_profile() {
+    const std::wstring source = pick_profile_file(false, L"");
+    if (source.empty()) return;
+    std::ifstream file(source, std::ios::binary);
+    std::stringstream text;
+    text << file.rdbuf();
+    KeyMap map;
+    std::string error;
+    if (!file || !map.parse(text.str(), error)) {
+        MessageBoxW(host_window(), (tr(L"Không đọc được hồ sơ này:\n", L"This profile could not be read:\n") + source +
+            L"\n" + widen(error)).c_str(), L"iDeskRemote", MB_ICONWARNING);
+        return;
+    }
+    // Copied into the profiles folder under its own name, numbered if taken.
+    const std::wstring stem = profile_name(source);
+    for (int number = 1; number < 1000; ++number) {
+        const std::wstring target = profile_directory() + L"\\" + stem +
+            (number == 1 ? L"" : L"-" + std::to_wstring(number)) + L".txt";
+        if (GetFileAttributesW(target.c_str()) != INVALID_FILE_ATTRIBUTES) continue;
+        std::ofstream copy(target, std::ios::binary);
+        copy << text.str();
+        copy.close();
+        select_profile(target);
+        notify(tr(L"Đã nhập hồ sơ ", L"Imported profile ") + profile_name(target));
+        return;
+    }
+}
+
+void export_profile() {
+    if (app->keymap_dirty) save_keymap();
+    const std::wstring target = pick_profile_file(true, profile_name(app->config.keymap) + L".txt");
+    if (target.empty()) return;
+    std::ofstream file(target, std::ios::binary | std::ios::trunc);
+    file << app->keymap.serialize();
+    if (file) notify(tr(L"Đã xuất hồ sơ", L"Profile exported"));
+    else MessageBoxW(host_window(), (tr(L"Không lưu được ", L"Could not save ") + target).c_str(), L"iDeskRemote",
+        MB_ICONWARNING);
+}
 
 // kind: 0 empty, 1 shooter, 2 MOBA.
 void new_profile(int kind) {
@@ -1208,6 +1419,7 @@ void poll_status() {
             app->video_width = status.width;
             app->video_height = status.height;
             app->mapper.set_aspect(static_cast<float>(status.width) / static_cast<float>(status.height));
+            fit_keymap_to_picture();
             release_inputs();
             apply_touch_turns();
             fit_windows();
@@ -1614,10 +1826,116 @@ void build_main_page(Panel& panel) {
     panel.button(IdEdit, app->edit_mode ? tr(L"Xong (F2)", L"Done (F2)") : tr(L"Sửa map (F2)", L"Edit map (F2)"),
         app->edit_mode ? icon::Check : icon::Edit, 2).on = app->edit_mode;
     panel.button(IdReload, tr(L"Nạp lại (F5)", L"Reload (F5)"), icon::Refresh, 2);
+    panel.toggle(IdTouchTest, tr(L"Hiện điểm chạm (thử map)", L"Show touches (map test)"), app->touch_test);
+    if (app->pad.connected) panel.info(tr(L"Tay cầm", L"Gamepad"), tr(L"Đã kết nối", L"Connected"), true);
 }
 
 std::wstring key_label(KeyCode key) {
     return key == KeyNone ? tr(L"chưa gán", L"not set") : widen(key_name(key));
+}
+
+// The key in one of a control's slots; a button's main key may be a combination.
+std::wstring slot_label(const Binding& binding, int slot) {
+    const KeyCode key = slot_key(binding, slot);
+    return slot == SlotKey && binding.mod != KeyNone && key != KeyNone
+        ? widen(key_name(binding.mod)) + L"+" + widen(key_name(key)) : key_label(key);
+}
+
+std::wstring layer_name(int layer) {
+    return layer == 0 ? tr(L"Mọi lớp", L"Every layer")
+        : layer == 1 ? tr(L"Lớp 1 (chính)", L"Layer 1 (main)") : tr(L"Lớp ", L"Layer ") + std::to_wstring(layer);
+}
+
+const Text PressNames[]{{L"Thường", L"Normal"}, {L"Nhấn đúp", L"Double press"},
+    {L"Nhấn giữ (0,3 giây)", L"Long press (0.3 s)"}, {L"Nhấn nhanh rồi nhả", L"Short press"}};
+
+// A one-line text prompt (the panel itself never takes the keyboard).
+struct PromptState {
+    std::wstring title;
+    std::wstring* text;
+};
+
+INT_PTR CALLBACK prompt_proc(HWND dialog, UINT message, WPARAM wparam, LPARAM lparam) {
+    constexpr int EditId = 100;
+    switch (message) {
+    case WM_INITDIALOG: {
+        SetWindowLongPtrW(dialog, DWLP_USER, lparam);
+        const auto* state = reinterpret_cast<const PromptState*>(lparam);
+        SetWindowTextW(dialog, state->title.c_str());
+        SetDlgItemTextW(dialog, EditId, state->text->c_str());
+        SendDlgItemMessageW(dialog, EditId, EM_SETLIMITTEXT, 24, 0);
+        SendDlgItemMessageW(dialog, EditId, EM_SETSEL, 0, -1);
+        RECT owner{}, self{};
+        GetWindowRect(GetParent(dialog), &owner);
+        GetWindowRect(dialog, &self);
+        SetWindowPos(dialog, nullptr, owner.left + ((owner.right - owner.left) - (self.right - self.left)) / 2,
+            owner.top + ((owner.bottom - owner.top) - (self.bottom - self.top)) / 2, 0, 0, SWP_NOSIZE | SWP_NOZORDER);
+        return TRUE;
+    }
+    case WM_COMMAND:
+        if (LOWORD(wparam) == IDOK) {
+            auto* state = reinterpret_cast<PromptState*>(GetWindowLongPtrW(dialog, DWLP_USER));
+            wchar_t buffer[64]{};
+            GetDlgItemTextW(dialog, EditId, buffer, static_cast<int>(std::size(buffer)));
+            *state->text = buffer;
+            EndDialog(dialog, 1);
+            return TRUE;
+        }
+        if (LOWORD(wparam) == IDCANCEL) {
+            EndDialog(dialog, 0);
+            return TRUE;
+        }
+        break;
+    default:
+        break;
+    }
+    return FALSE;
+}
+
+bool prompt_text(const std::wstring& title, std::wstring& text) {
+    // The dialog is described in memory: an edit box, OK and Cancel.
+    alignas(DWORD) std::uint8_t buffer[640]{};
+    std::uint8_t* cursor = buffer;
+    const auto put = [&](const void* data, std::size_t size) {
+        std::memcpy(cursor, data, size);
+        cursor += size;
+    };
+    const auto put_word = [&](WORD value) { put(&value, sizeof(value)); };
+    const auto put_text = [&](const wchar_t* value) { put(value, (std::wcslen(value) + 1) * sizeof(wchar_t)); };
+    DLGTEMPLATE dialog{};
+    dialog.style = DS_MODALFRAME | DS_SETFONT | WS_POPUP | WS_CAPTION | WS_SYSMENU;
+    dialog.cdit = 3;
+    dialog.cx = 190;
+    dialog.cy = 54;
+    put(&dialog, sizeof(dialog));
+    put_word(0); // no menu
+    put_word(0); // default dialog class
+    put_text(L"");
+    put_word(9);
+    put_text(L"Segoe UI");
+    const auto item = [&](DWORD style, short x, short y, short width, short height, WORD id, WORD window_class,
+                          const wchar_t* caption) {
+        cursor = buffer + ((cursor - buffer + 3) & ~static_cast<std::ptrdiff_t>(3)); // items start on DWORDs
+        DLGITEMTEMPLATE control{};
+        control.style = style | WS_CHILD | WS_VISIBLE;
+        control.x = x;
+        control.y = y;
+        control.cx = width;
+        control.cy = height;
+        control.id = id;
+        put(&control, sizeof(control));
+        put_word(0xFFFF);
+        put_word(window_class);
+        put_text(caption);
+        put_word(0); // no creation data
+    };
+    const std::wstring cancel = tr(L"Huỷ", L"Cancel");
+    item(WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL, 8, 8, 174, 13, 100, 0x0081, L"");
+    item(WS_TABSTOP | BS_DEFPUSHBUTTON, 78, 32, 50, 14, IDOK, 0x0080, L"OK");
+    item(WS_TABSTOP, 132, 32, 50, 14, IDCANCEL, 0x0080, cancel.c_str());
+    PromptState state{title, &text};
+    return DialogBoxIndirectParamW(app->instance, reinterpret_cast<const DLGTEMPLATE*>(buffer), host_window(),
+        prompt_proc, reinterpret_cast<LPARAM>(&state)) == 1;
 }
 
 std::wstring percent(float fraction) { return std::to_wstring(std::lround(fraction * 100.0F)) + L"%"; }
@@ -1627,15 +1945,29 @@ std::wstring percent(float fraction) { return std::to_wstring(std::lround(fracti
 void build_editor_page(Panel& panel) {
     namespace icon = ui::icon;
     panel.items.push_back({ui::Kind::Title, 0, tr(L"Sửa map phím", L"Edit key map")});
+    panel.icon_button(IdUndo, icon::Undo, !app->undo.empty());
+    panel.icon_button(IdRedo, icon::Redo, !app->redo.empty());
     panel.icon_button(IdEditDone, icon::Check);
 
     panel.section(tr(L"Thêm nút", L"Add a control"));
-    for (int index = 0; index < static_cast<int>(std::size(Palette)); ++index)
-        panel.button(IdAddFirst + index, tr(Palette[index].label), 0, 2).hold = true;
+    for (int index = 0; index < static_cast<int>(std::size(Palette)); ++index) {
+        auto& entry = panel.button(IdAddFirst + index, tr(Palette[index].label), 0, 3);
+        entry.hold = true;
+        entry.art = Palette[index].art;
+    }
     panel.note(tr(L"Giữ chuột trên một loại nút rồi kéo thả vào đúng vị trí trên màn hình (hoặc bấm để thêm "
                   L"vào giữa màn hình rồi kéo sau).",
                   L"Press a kind of control and drag it onto its place on the screen (or click to add it "
                   L"in the middle and drag it later)."));
+
+    panel.section(tr(L"Lớp phím", L"Key layers"));
+    for (int layer = 1; layer <= LayerCount; ++layer)
+        panel.button(IdEditLayerFirst + layer - 1, std::to_wstring(layer), 0, LayerCount).on = layer == app->edit_layer;
+    panel.note(tr(L"Lớp 1 là bố cục bình thường. Lớp 2–4 là bố cục thay thế (lái xe, mở balo…), bật bằng nút "
+                  L"\"Đổi lớp\". Nút thêm khi đang xem lớp 2–4 chỉ có tác dụng ở lớp đó.",
+                  L"Layer 1 is the normal layout. Layers 2–4 are alternative layouts (driving, the backpack…) "
+                  L"brought up by a \"Switch layer\" control. A control added while viewing layer 2–4 only "
+                  L"works there."));
 
     const Binding* binding = selected_binding();
     if (app->edit_selected == OriginIndex) {
@@ -1647,21 +1979,26 @@ void build_editor_page(Panel& panel) {
     } else if (binding) {
         static const Text TypeNames[]{{L"Nút chạm", L"Button"}, {L"Cần di chuyển", L"Move stick"},
             {L"Ngắm bằng chuột", L"Mouse look"}, {L"Kỹ năng định hướng", L"Aimed skill"},
-            {L"Huỷ chiêu", L"Cancel skill"}, {L"Vuốt", L"Swipe"}};
+            {L"Huỷ chiêu", L"Cancel skill"}, {L"Vuốt", L"Swipe"}, {L"Đổi lớp phím", L"Layer switch"},
+            {L"Chuỗi chạm", L"Tap sequence"}, {L"Chụm / xoè hai ngón", L"Two-finger pinch"},
+            {L"Gõ chữ (chat)", L"Chat typing"}};
         static const Text ModeNames[]{{L"Giữ phím = giữ ngón", L"Hold key = hold finger"},
             {L"Bật / tắt", L"Toggle"}, {L"Bắn liên tục khi giữ", L"Rapid fire while held"},
             {L"Bấm nhanh một lần", L"One quick tap"}};
         panel.section(tr(L"Nút đang chọn", L"Selected control"));
         panel.info(tr(L"Loại", L"Type"), tr(TypeNames[static_cast<int>(binding->type)]));
-        for (int slot = SlotKey; slot <= SlotExtra; ++slot) {
+        for (int slot = SlotKey; slot <= SlotAlt; ++slot) {
             if (!has_slot(binding->type, slot)) continue;
             static const Text Directions[]{{L"Lên", L"Up"}, {L"Trái", L"Left"}, {L"Xuống", L"Down"}, {L"Phải", L"Right"}};
+            const bool stick = binding->type == BindingType::Stick;
             const std::wstring name = slot >= SlotUp && slot < SlotExtra ? tr(Directions[slot - SlotUp])
-                : slot == SlotExtra ? (binding->type == BindingType::Stick ? tr(L"Chạy nhanh", L"Sprint")
-                                                                           : tr(L"Thả chuột", L"Free cursor"))
+                : binding->type == BindingType::Pinch
+                    ? (slot == SlotKey ? tr(L"Xoè (phóng to)", L"Spread (zoom in)") : tr(L"Chụm (thu nhỏ)", L"Pinch (zoom out)"))
+                : slot == SlotExtra ? (stick ? tr(L"Chạy nhanh", L"Sprint") : tr(L"Thả chuột", L"Free cursor"))
+                : slot == SlotAlt ? (stick ? tr(L"Đi theo chuột", L"Follow cursor") : tr(L"Ngắm kỹ", L"Aim down sights"))
                 : binding->type == BindingType::Look ? tr(L"Bật/tắt ngắm", L"Look on/off") : tr(L"Phím", L"Key");
             // The four directions pair up; every other slot gets a full row.
-            panel.button(IdSlotFirst + slot, name + L": " + key_label(slot_key(*binding, slot)), 0,
+            panel.button(IdSlotFirst + slot, name + L": " + slot_label(*binding, slot), 0,
                 slot >= SlotUp && slot < SlotExtra ? 2 : 1).on = slot == app->edit_slot;
         }
         panel.note(tr(L"Ô được tô sáng sẽ nhận phím bạn nhấn tiếp theo (kể cả chuột phải, chuột giữa, nút "
@@ -1669,8 +2006,20 @@ void build_editor_page(Panel& panel) {
                       L"The highlighted slot takes the next key you press (also the right, middle and side "
                       L"mouse buttons). For the left button and the wheel use the list below."));
         panel.choice(IdSpecialKey, tr(L"Gán chuột / con lăn", L"Mouse / wheel"), L"…");
+        if (takes_press_style(binding->type)) {
+            panel.choice(IdPress, tr(L"Kiểu nhấn", L"Press"), tr(PressNames[static_cast<int>(binding->press)]));
+            panel.note(tr(L"Giữ Ctrl, Shift hoặc Alt rồi nhấn phím để gán tổ hợp (ví dụ Ctrl+1).",
+                          L"Hold Ctrl, Shift or Alt and press a key to assign a combination (Ctrl+1, say)."));
+        }
         if (binding->type == BindingType::Tap) {
             panel.choice(IdTapMode, tr(L"Kiểu", L"Mode"), tr(ModeNames[static_cast<int>(binding->mode)]));
+            if (binding->mode == TapMode::Hold) {
+                panel.toggle(IdDrag, tr(L"Kéo theo chuột khi giữ", L"Mouse drags it while held"), binding->drag);
+                panel.note(tr(L"Dành cho nút bắn: khi đang ngắm bằng chuột và giữ phím này, chuột kéo chính "
+                              L"ngón tay đang bắn để ghìm và lia tâm.",
+                              L"For the fire button: in mouse look, while this key is held the mouse drags "
+                              L"the firing finger itself, to hold and steer the aim."));
+            }
             if (binding->mode == TapMode::Turbo)
                 panel.slider(IdTurboRate, tr(L"Tốc độ · ", L"Rate · ") + std::to_wstring(std::lround(binding->value)) +
                     tr(L" lần/giây", L" per second"), TurboRate.to_slider(binding->value), true);
@@ -1679,28 +2028,53 @@ void build_editor_page(Panel& panel) {
                 PadSize.to_slider(binding->radius), true);
             wchar_t boost[32];
             std::swprintf(boost, std::size(boost), L"×%.1f", binding->value);
-            panel.slider(IdBoost, tr(L"Chạy nhanh kéo xa · ", L"Sprint throw · ") + boost,
+            panel.slider(IdBoost, tr(L"Chạy nhanh · ", L"Sprint · ") + boost,
                 SprintBoost.to_slider(binding->value), binding->extra != KeyNone);
+            panel.note(tr(L"\"Đi theo chuột\": giữ phím đó (thường là chuột phải) thì cần chỉ từ dấu nhân vật "
+                          L"về phía con trỏ, như di chuyển trong game MOBA trên máy tính.",
+                          L"\"Follow cursor\": while that key (usually the right button) is held, the stick "
+                          L"points from the character marker towards the cursor, like moving in a PC MOBA."));
+            panel.slider(IdRamp, tr(L"Tăng dần · ", L"Ramp · ") + std::to_wstring(std::lround(binding->ramp)) + L" ms",
+                StickRamp.to_slider(binding->ramp), true);
+            panel.choice(IdPad, tr(L"Cần tay cầm", L"Gamepad stick"), binding->pad == 1 ? tr(L"Cần trái", L"Left stick")
+                : binding->pad == 2 ? tr(L"Cần phải", L"Right stick") : tr(L"Không", L"None"));
+            panel.note(tr(L"\"Tăng dần\" là thời gian cần đi từ giữa ra hết tầm, dành cho game đua xe cần bẻ lái "
+                          L"từ từ; 0 là tới ngay. Cần tay cầm điều khiển theo lực đẩy.",
+                          L"\"Ramp\" is the time the stick takes from rest to the full throw, for racing games "
+                          L"that want gradual steering; 0 is at once. A gamepad stick drives it by how far it is pushed."));
         } else if (binding->type == BindingType::Look) {
             wchar_t sensitivity[32];
             std::swprintf(sensitivity, std::size(sensitivity), L"%.2f", binding->value);
             panel.slider(IdSensitivity, tr(L"Độ nhạy · ", L"Sensitivity · ") + sensitivity,
                 LookSensitivity.to_slider(binding->value), true);
+            wchar_t vertical[32], sights[32];
+            std::swprintf(vertical, std::size(vertical), L"×%.2f", binding->value2);
+            std::swprintf(sights, std::size(sights), L"×%.2f", binding->value3);
+            panel.slider(IdSensY, tr(L"Độ nhạy dọc · ", L"Vertical · ") + vertical,
+                LookVertical.to_slider(binding->value2), true);
+            panel.toggle(IdInvert, tr(L"Đảo trục dọc", L"Invert vertical"), binding->invert);
+            panel.slider(IdAdsSens, tr(L"Khi ngắm kỹ · ", L"Aiming down sights · ") + sights,
+                AdsFactor.to_slider(binding->value3), binding->alt != KeyNone);
             panel.slider(IdSize, tr(L"Vùng ngắm · ", L"Look area · ") + percent(binding->radius),
                 LookSize.to_slider(binding->radius), true);
             panel.note(tr(L"Đặt vùng ngắm vào khoảng trống bên phải màn hình, tránh đè lên các nút của game. "
                           L"Giữ phím \"thả chuột\" để tạm lấy lại con trỏ.",
                           L"Put the look area over free space on the right of the screen, clear of the game's "
                           L"buttons. Hold the \"free cursor\" key to get the pointer back for a moment."));
+            panel.choice(IdPad, tr(L"Cần tay cầm", L"Gamepad stick"), binding->pad == 1 ? tr(L"Cần trái", L"Left stick")
+                : binding->pad == 2 ? tr(L"Cần phải", L"Right stick") : tr(L"Không", L"None"));
         } else if (binding->type == BindingType::Aim) {
             panel.slider(IdSize, tr(L"Tầm kéo · ", L"Throw · ") + percent(binding->radius),
                 PadSize.to_slider(binding->radius), true);
-            panel.slider(IdReach, tr(L"Khoảng chuột cho tầm tối đa · ", L"Cursor distance for full throw · ") +
+            panel.slider(IdReach, tr(L"Tầm chuột · ", L"Cursor reach · ") +
                 percent(binding->value), AimReach.to_slider(binding->value), true);
-            panel.note(tr(L"Giữ phím rồi rê chuột để chọn hướng, nhả phím để tung chiêu. Hướng tính từ dấu "
-                          L"\"nhân vật\" (hình thoi) tới con trỏ.",
-                          L"Hold the key and move the mouse to aim, release to cast. The direction runs from "
-                          L"the \"character\" marker (the diamond) to the cursor."));
+            panel.choice(IdCast, tr(L"Tung chiêu", L"Cast"), binding->quick
+                ? tr(L"Ngay khi nhấn", L"On press") : tr(L"Khi nhả phím", L"On release"));
+            panel.note(tr(L"Hướng tính từ dấu \"nhân vật\" (hình thoi) tới con trỏ. \"Khi nhả phím\": giữ để "
+                          L"ngắm, nhả để tung. \"Ngay khi nhấn\": tung luôn về phía con trỏ.",
+                          L"The direction runs from the \"character\" marker (the diamond) to the cursor. "
+                          L"\"On release\": hold to aim, release to cast. \"On press\": cast towards the "
+                          L"cursor at once."));
         } else if (binding->type == BindingType::Swipe) {
             panel.slider(IdDuration, tr(L"Thời gian vuốt · ", L"Duration · ") +
                 std::to_wstring(std::lround(binding->value)) + L" ms", SwipeDuration.to_slider(binding->value), true);
@@ -1711,16 +2085,49 @@ void build_editor_page(Panel& panel) {
                           L"giữ kỹ năng sẽ kéo ngón tay vào đó rồi nhả.",
                           L"Put it on the cancel area the game shows while a skill is held. Pressing its key "
                           L"then drags the skill's finger there and lifts it."));
+        } else if (binding->type == BindingType::Scene) {
+            panel.choice(IdSceneTarget, tr(L"Chuyển tới", L"Switches to"), layer_name(static_cast<int>(binding->value)));
+            panel.choice(IdSceneMode, tr(L"Cách đổi", L"How"), binding->mode == TapMode::Toggle
+                ? tr(L"Nhấn để bật / tắt", L"Press to switch on / off") : tr(L"Chỉ khi giữ phím", L"Only while held"));
+            panel.note(tr(L"Nút này không chạm vào màn hình: nó đổi bộ phím đang dùng. Vị trí của nó chỉ để hiển thị.",
+                          L"This control touches nothing: it changes which keys are in force. Its position is "
+                          L"only where its marker is shown."));
         }
-        panel.button(IdDeleteBinding, tr(L"Xoá nút này (Del)", L"Delete it (Del)"), icon::Close, 1);
+        if (binding->type == BindingType::Macro) {
+            panel.slider(IdMacroMs, tr(L"Nhịp · ", L"Step · ") + std::to_wstring(std::lround(binding->value)) + L" ms",
+                MacroStep.to_slider(binding->value), true);
+            panel.toggle(IdLoop, tr(L"Lặp lại khi giữ phím", L"Repeat while the key is held"), binding->loop);
+            panel.button(IdAddPoint, tr(L"Thêm điểm", L"Add a point"), 0, 2).enabled = binding->path.size() < 22;
+            panel.button(IdRemovePoint, tr(L"Bớt điểm", L"Remove a point"), 0, 2).enabled = !binding->path.empty();
+            panel.note(tr(L"Một lần nhấn sẽ chạm lần lượt các điểm 1, 2, 3… cách nhau một nhịp. Kéo từng chấm số "
+                          L"vào vị trí của nó.",
+                          L"One press taps points 1, 2, 3… one step apart. Drag each numbered dot onto its spot."));
+        } else if (binding->type == BindingType::Pinch) {
+            panel.slider(IdSize, tr(L"Độ rộng · ", L"Spread · ") + percent(binding->radius),
+                PinchSize.to_slider(binding->radius), true);
+            panel.note(tr(L"Hai ngón tay xoè ra hoặc chụm lại quanh điểm này, để phóng to / thu nhỏ bản đồ hay "
+                          L"ống ngắm. Mặc định gắn vào con lăn chuột.",
+                          L"Two fingers spread or close around this point, to zoom a map or a scope. Bound to "
+                          L"the mouse wheel by default."));
+        } else if (binding->type == BindingType::Chat) {
+            panel.note(tr(L"Đặt vào ô chat của game. Nhấn phím này: app chạm vào đó rồi để bàn phím gõ chữ vào "
+                          L"iPhone; Enter gửi và quay lại map phím, Esc quay lại không gửi.",
+                          L"Put it on the game's chat box. Pressing its key taps there and lets the keyboard "
+                          L"type into the iPhone; Enter sends and returns to the key map, Esc just returns."));
+        }
+        if (binding->type != BindingType::Scene)
+            panel.choice(IdLayerOf, tr(L"Thuộc lớp", L"Layer"), layer_name(binding->layer));
+        panel.button(IdRename, binding->name.empty() ? tr(L"Đặt tên…", L"Name…") : widen(binding->name),
+            icon::Rename, 2);
+        panel.button(IdDeleteBinding, tr(L"Xoá (Del)", L"Delete (Del)"), icon::Close, 2);
     } else {
         panel.section(tr(L"Cách dùng", L"How to"));
         panel.note(tr(L"• Bấm vào một nút trên màn hình để chọn, kéo để dời.\n• Nhấn phím để gán cho nút "
                       L"đang chọn.\n• Cuộn chuột để đổi cỡ cần / kỹ năng / vùng ngắm.\n• Del xoá, Esc bỏ chọn, "
-                      L"F2 xong.",
+                      L"Ctrl+Z hoàn tác, F2 xong.",
                       L"• Click a control on the screen to select it, drag to move it.\n• Press a key to "
                       L"assign it to the selected control.\n• Use the wheel to size a stick, skill or look "
-                      L"area.\n• Del removes, Esc deselects, F2 finishes."));
+                      L"area.\n• Del removes, Esc deselects, Ctrl+Z undoes, F2 finishes."));
     }
 
     panel.section(tr(L"Hồ sơ", L"Profile"));
@@ -2375,8 +2782,18 @@ void on_panel(int id, ui::Event event, float value) {
     case IdDuration:
     case IdBoost:
     case IdReach:
+    case IdSensY:
+    case IdAdsSens:
+    case IdMacroMs:
+    case IdRamp:
         if (auto* binding = selected_binding(); binding && event == ui::Event::Slide) {
-            if (id == IdSize)
+            editor_checkpoint(id);
+            if (id == IdMacroMs) binding->value = std::round(MacroStep.from_slider(value) / 10.0F) * 10.0F;
+            else if (id == IdRamp) binding->ramp = std::round(StickRamp.from_slider(value) / 20.0F) * 20.0F;
+            else if (id == IdSize && binding->type == BindingType::Pinch) binding->radius = PinchSize.from_slider(value);
+            else if (id == IdSensY) binding->value2 = std::round(LookVertical.from_slider(value) * 20.0F) / 20.0F;
+            else if (id == IdAdsSens) binding->value3 = std::round(AdsFactor.from_slider(value) * 20.0F) / 20.0F;
+            else if (id == IdSize)
                 binding->radius = (binding->type == BindingType::Look ? LookSize : PadSize).from_slider(value);
             else if (id == IdSensitivity) binding->value = LookSensitivity.from_slider(value);
             else if (id == IdTurboRate) binding->value = std::round(TurboRate.from_slider(value));
@@ -2395,6 +2812,7 @@ void on_panel(int id, ui::Event event, float value) {
         // once; that one is not the end of the drag.)
         if (event == ui::Event::Press && app->edit_mode) {
             const auto& entry = Palette[id - IdAddFirst];
+            app->placing_cross = entry.art == ui::ArtCross;
             app->placing = make_binding(entry.type, 0.5F, 0.5F, entry.mode);
             app->placing_inside = false;
             SetCapture(app->video);
@@ -2409,9 +2827,109 @@ void on_panel(int id, ui::Event event, float value) {
         update_ui();
         return;
     }
+    if (id >= IdEditLayerFirst && id <= IdEditLayerLast) {
+        app->edit_layer = id - IdEditLayerFirst + 1;
+        app->edit_selected = -1;
+        refresh_overlay();
+        update_ui();
+        return;
+    }
     switch (id) {
     case IdEditDone: set_edit_mode(false); break;
     case IdDeleteBinding: editor_delete(); break;
+    case IdUndo: editor_undo(false); break;
+    case IdRedo: editor_undo(true); break;
+    case IdRename:
+        if (const auto* binding = selected_binding()) {
+            std::wstring name = widen(binding->name);
+            if (!prompt_text(tr(L"Tên của nút", L"Name of the control"), name)) break;
+            auto* renamed = selected_binding(); // the prompt ran a message loop
+            if (!renamed) break;
+            while (!name.empty() && name.back() == L' ') name.pop_back();
+            while (!name.empty() && name.front() == L' ') name.erase(name.begin());
+            editor_checkpoint();
+            renamed->name = narrow(name);
+            editor_changed();
+        }
+        break;
+    case IdDrag:
+    case IdInvert:
+    case IdLoop:
+    case IdAddPoint:
+    case IdRemovePoint:
+        if (auto* binding = selected_binding()) {
+            editor_checkpoint();
+            if (id == IdDrag) binding->drag = !binding->drag;
+            else if (id == IdInvert) binding->invert = !binding->invert;
+            else if (id == IdLoop) binding->loop = !binding->loop;
+            else if (id == IdAddPoint) {
+                // The new point goes a little to the right of the last one.
+                const float last_x = binding->path.empty() ? binding->x : binding->path[binding->path.size() - 2];
+                const float last_y = binding->path.empty() ? binding->y : binding->path.back();
+                binding->path.push_back(std::clamp(last_x + 0.05F, 0.02F, 0.98F));
+                binding->path.push_back(last_y);
+            } else if (binding->path.size() >= 2) {
+                binding->path.resize(binding->path.size() - 2);
+            }
+            editor_changed();
+        }
+        break;
+    case IdPad:
+        if (const auto* shown = selected_binding()) {
+            const int chosen = choose(id, {tr(L"Không", L"None"), tr(L"Cần trái", L"Left stick"),
+                tr(L"Cần phải", L"Right stick")}, shown->pad);
+            auto* binding = selected_binding(); // the menu ran a message loop
+            if (chosen < 0 || !binding) break;
+            editor_checkpoint();
+            binding->pad = chosen;
+            editor_changed();
+        }
+        break;
+    case IdTouchTest:
+        app->touch_test = !app->touch_test;
+        if (app->touch_test) SetTimer(app->main, TimerTest, 33, nullptr);
+        else KillTimer(app->main, TimerTest);
+        refresh_overlay();
+        update_ui();
+        break;
+    case IdPress:
+    case IdCast:
+    case IdSceneTarget:
+    case IdSceneMode:
+    case IdLayerOf:
+        if (const auto* shown = selected_binding()) {
+            std::vector<std::wstring> options;
+            int current = 0;
+            if (id == IdPress) {
+                for (const auto& name : PressNames) options.push_back(tr(name));
+                current = static_cast<int>(shown->press);
+            } else if (id == IdCast) {
+                options = {tr(L"Khi nhả phím", L"On release"), tr(L"Ngay khi nhấn", L"On press")};
+                current = shown->quick ? 1 : 0;
+            } else if (id == IdSceneTarget) {
+                for (int layer = 2; layer <= LayerCount; ++layer) options.push_back(layer_name(layer));
+                current = static_cast<int>(shown->value) - 2;
+            } else if (id == IdSceneMode) {
+                options = {tr(L"Chỉ khi giữ phím", L"Only while held"), tr(L"Nhấn để bật / tắt", L"Press to switch on / off")};
+                current = shown->mode == TapMode::Toggle ? 1 : 0;
+            } else {
+                for (int layer = 0; layer <= LayerCount; ++layer) options.push_back(layer_name(layer));
+                current = shown->layer;
+            }
+            const int chosen = choose(id, options, current);
+            auto* binding = selected_binding(); // the menu ran a message loop
+            if (chosen < 0 || !binding) break;
+            editor_checkpoint();
+            if (id == IdPress) binding->press = static_cast<PressStyle>(chosen);
+            else if (id == IdCast) binding->quick = chosen == 1;
+            else if (id == IdSceneTarget) binding->value = static_cast<float>(chosen + 2);
+            else if (id == IdSceneMode) binding->mode = chosen == 1 ? TapMode::Toggle : TapMode::Hold;
+            else binding->layer = chosen;
+            // Moved to a layer that is not on show: follow it there.
+            if (id == IdLayerOf && chosen != 0) app->edit_layer = chosen;
+            editor_changed();
+        }
+        break;
     case IdNewProfile: {
         const int chosen = choose(id, {tr(L"Trống", L"Empty"),
             tr(L"Bắn súng (PUBG, Free Fire…)", L"Shooter (PUBG, Free Fire…)"),
@@ -2438,7 +2956,9 @@ void on_panel(int id, ui::Event event, float value) {
             if (chosen < 0) break;
             binding = selected_binding(); // the menu ran a message loop
             if (!binding) break;
+            editor_checkpoint();
             binding->mode = static_cast<TapMode>(chosen);
+            if (binding->mode != TapMode::Hold) binding->drag = false;
             if (binding->mode == TapMode::Turbo && binding->value < TurboRate.low) binding->value = 10.0F;
             editor_changed();
         }
@@ -2510,14 +3030,17 @@ void on_panel(int id, ui::Event event, float value) {
         }
         const int count = static_cast<int>(options.size());
         options.insert(options.end(), {L"", tr(L"Hồ sơ mới", L"New profile"),
+            tr(L"Nhập hồ sơ từ file…", L"Import a profile…"), tr(L"Xuất hồ sơ này…", L"Export this profile…"),
             tr(L"Mở file bằng Notepad", L"Open the file in Notepad"),
             tr(L"Mở thư mục hồ sơ", L"Open the profiles folder")});
         const int chosen = choose(id, options, current);
         if (chosen < 0) break;
         if (chosen < count) select_profile(profiles[static_cast<std::size_t>(chosen)]);
         else if (chosen == count + 1) new_profile(0);
-        else if (chosen == count + 2) open_path(app->config.keymap);
-        else if (chosen == count + 3) open_path(profile_directory());
+        else if (chosen == count + 2) import_profile();
+        else if (chosen == count + 3) export_profile();
+        else if (chosen == count + 4) open_path(app->config.keymap);
+        else if (chosen == count + 5) open_path(profile_directory());
         break;
     }
     case IdEdit: set_edit_mode(!app->edit_mode); break;
@@ -2632,6 +3155,69 @@ void on_panel(int id, ui::Event event, float value) {
 
 // ------------------------------------------------------------------- input
 
+// After the mapper has taken a key: the cursor may have been captured or
+// freed, and the key layer may have changed.
+void after_mapper_input() {
+    apply_look_capture();
+    if (const int layer = app->mapper.layer(); layer != app->shown_layer) {
+        app->shown_layer = layer;
+        refresh_overlay();
+        notify(layer_name(layer));
+    }
+    if (const bool typing = app->mapper.typing(); typing != app->typing_shown) {
+        app->typing_shown = typing;
+        notify(typing ? tr(L"Đang gõ chữ · Enter để gửi và quay lại map", L"Typing · Enter sends and returns to the map")
+                      : tr(L"Đã quay lại map phím", L"Back to the key map"));
+    }
+}
+
+// Reads the gamepad: its buttons are keys, its sticks drive a stick or look
+// binding that asks for them. Only while one of our windows is in front.
+void poll_gamepad() {
+    const ULONGLONG now = GetTickCount64();
+    PadState pad;
+    read_gamepad(pad, now);
+    const HWND front = GetForegroundWindow();
+    const bool ours = front == app->main || (app->popout && front == app->popout);
+    if (pad.connected != app->pad.connected) {
+        app->pad.connected = pad.connected;
+        update_ui();
+    }
+    if (!pad.connected || !ours || app->setup.active) {
+        // Let go of whatever the pad was holding.
+        if (app->pad.buttons || app->pad.left_x != 0 || app->pad.left_y != 0 || app->pad.right_x != 0 ||
+            app->pad.right_y != 0) {
+            for (std::size_t bit = 0; bit < std::size(PadButtons); ++bit)
+                if (app->pad.buttons & (1U << bit)) app->mapper.on_key(PadButtons[bit], false, now);
+            app->mapper.on_pad_stick(1, 0, 0);
+            app->mapper.on_pad_stick(2, 0, 0);
+        }
+        const bool connected = app->pad.connected;
+        app->pad = PadState{};
+        app->pad.connected = connected;
+        return;
+    }
+    const std::uint32_t changed = pad.buttons ^ app->pad.buttons;
+    const bool playing = app->mapping_on && !app->edit_mode;
+    for (std::size_t bit = 0; bit < std::size(PadButtons); ++bit) {
+        if (!(changed & (1U << bit))) continue;
+        const bool down = (pad.buttons & (1U << bit)) != 0;
+        if (app->edit_mode) {
+            if (down) editor_assign(PadButtons[bit]); // a gamepad button is assigned like a key
+        } else if (playing) {
+            app->mapper.on_key(PadButtons[bit], down, now);
+        }
+    }
+    if (playing) {
+        if (pad.left_x != app->pad.left_x || pad.left_y != app->pad.left_y)
+            app->mapper.on_pad_stick(1, pad.left_x, pad.left_y);
+        if (pad.right_x != app->pad.right_x || pad.right_y != app->pad.right_y)
+            app->mapper.on_pad_stick(2, pad.right_x, pad.right_y);
+        if (changed) after_mapper_input();
+    }
+    app->pad = pad;
+}
+
 void send_typed(KeyCode key, bool down) {
     const auto usage = hid_usage(key);
     if (!usage) return;
@@ -2682,7 +3268,19 @@ void on_key(UINT message, WPARAM wparam, LPARAM lparam) {
     }
 
     if (app->edit_mode) {
-        if (!first) return;
+        static const KeyCode Modifiers[]{key_from_name("LShift"), key_from_name("RShift"), key_from_name("LCtrl"),
+            key_from_name("RCtrl"), key_from_name("LAlt"), key_from_name("RAlt")};
+        const bool modifier = std::find(std::begin(Modifiers), std::end(Modifiers), key) != std::end(Modifiers);
+        if (!down) {
+            // A modifier pressed and let go by itself is a key like any other
+            // (Shift to sprint); used with another key it made a combination.
+            if (key != KeyNone && key == app->edit_mod) {
+                app->edit_mod = KeyNone;
+                if (!app->edit_mod_used) editor_assign(key);
+            }
+            return;
+        }
+        if (repeat) return;
         if (wparam == VK_ESCAPE) {
             if (app->edit_selected != -1) {
                 app->edit_selected = -1;
@@ -2693,15 +3291,27 @@ void on_key(UINT message, WPARAM wparam, LPARAM lparam) {
             }
         } else if (wparam == VK_DELETE) {
             editor_delete();
-        } else if (key != KeyNone) {
+        } else if (key == KeyNone) {
+            // nothing to assign
+        } else if (modifier) {
+            app->edit_mod = key; // wait: what follows decides what this press means
+            app->edit_mod_used = false;
+        } else if (app->edit_mod != KeyNone) {
+            app->edit_mod_used = true;
+            const bool control = app->edit_mod == Modifiers[2] || app->edit_mod == Modifiers[3];
+            if (control && wparam == 'Z') editor_undo(false);
+            else if (control && wparam == 'Y') editor_undo(true);
+            else editor_assign(key, app->edit_mod);
+        } else {
             editor_assign(key);
         }
         return;
     }
     if (repeat || key == KeyNone) return;
-    if (app->mapping_on && app->mapper.on_key(key, down, GetTickCount64())) {
-        apply_look_capture();
-        return;
+    if (app->mapping_on) {
+        const bool taken = app->mapper.on_key(key, down, GetTickCount64());
+        after_mapper_input(); // also when the key was not taken: it may have ended chat typing
+        if (taken) return;
     }
     send_typed(key, down); // unbound keys type on the phone
 }
@@ -2715,12 +3325,14 @@ void on_mouse_button(KeyCode button, bool down, POINT point) {
             if (down) editor_mouse_down(point);
             else editor_mouse_up();
         } else if (down) {
-            editor_assign(button); // the other buttons are keys like any other
+            // The other buttons are keys like any other, also in a combination.
+            editor_assign(button, app->edit_mod);
+            if (app->edit_mod != KeyNone) app->edit_mod_used = true;
         }
         return;
     }
     if (button != MouseLeft) {
-        if (app->mapping_on) app->mapper.on_key(button, down, GetTickCount64());
+        if (app->mapping_on && app->mapper.on_key(button, down, GetTickCount64())) after_mapper_input();
         return;
     }
     if (down && app->popout && !app->fullscreen && (GetKeyState(VK_MENU) & 0x8000)) {
@@ -2767,7 +3379,7 @@ void on_raw_input(HRAWINPUT handle) {
         if (mouse.usButtonFlags & button.down) app->mapper.on_key(button.key, true, now);
         if (mouse.usButtonFlags & button.up) app->mapper.on_key(button.key, false, now);
     }
-    apply_look_capture(); // a button may be the key that frees the cursor
+    after_mapper_input(); // a button may be the key that frees the cursor, or switch the layer
 }
 
 // Messages both top-level windows (main and pop-out) treat the same way.
@@ -3028,6 +3640,11 @@ LRESULT CALLBACK main_proc(HWND window, UINT message, WPARAM wparam, LPARAM lpar
             }
         } else if (wparam == TimerMapper) {
             app->mapper.tick(GetTickCount64());
+        } else if (wparam == TimerPad) {
+            poll_gamepad();
+        } else if (wparam == TimerTest) {
+            app->sink.forget_lifted(GetTickCount64());
+            refresh_overlay();
         } else if (wparam == TimerPointer) {
             app->pointer.tick(GetTickCount64());
             if (!app->pointer.needs_tick()) KillTimer(window, TimerPointer);
@@ -3235,6 +3852,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR command_line, int show)
     update_ui();
     ShowWindow(app->main, show);
     SetTimer(app->main, TimerStatus, 250, nullptr);
+    SetTimer(app->main, TimerPad, 10, nullptr);
 
     MSG message;
     // No TranslateMessage: keys are handled by scan code, never as characters.

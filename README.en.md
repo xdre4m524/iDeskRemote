@@ -56,8 +56,17 @@ at gaming and live streaming.
 **Key mapping for games**
 
 - A visual editor: drag controls onto the screen, drag to move, wheel to resize, press a key to assign.
-- Nine kinds of control: tap/hold, toggle, rapid fire, quick tap, move stick (with sprint),
-  mouse look, aimed skill, skill cancel, swipe.
+- Thirteen kinds of control: tap/hold, toggle, rapid fire, quick tap, move stick (with sprint),
+  mouse look, aimed skill, skill cancel, swipe, layer switch, tap sequence, two-finger pinch,
+  chat typing.
+- Gamepads (Xbox and other XInput pads): buttons are keys, analog sticks drive the virtual stick
+  and the camera.
+- Profiles refit themselves to a differently shaped screen; import, export and a library of
+  profiles by genre.
+- A test view that shows, on the picture, the touches the app is sending.
+- Key combinations (Ctrl+1), and double, long and short presses for different actions.
+- Key layers: one key swaps the whole layout (driving, the backpack…), up to four layers.
+- A name for every control; undo / redo in the editor (Ctrl+Z / Ctrl+Y).
 - Starter profiles for shooters and MOBAs; any number of profiles, switched from the panel.
 - Keyboard keys, every mouse button and the wheel can all be bound.
 
@@ -123,35 +132,66 @@ Press `F2` (or **Edit map** in the panel). The panel turns into a palette:
 
 1. **Add a control:** press a kind of control and drag it onto its place on the game screen.
 2. **Assign a key:** click the control, then press a key (the right, middle and side mouse
-   buttons count). The left button and the wheel are chosen under *Mouse / wheel*.
-3. **Adjust:** drag to move, use the wheel to resize, `Del` to delete. Other settings are in the panel.
+   buttons count). Hold Ctrl, Shift or Alt and press a key for a combination. The left button and
+   the wheel are chosen under *Mouse / wheel*.
+3. **Adjust:** drag to move, use the wheel to resize, `Del` to delete, `Ctrl+Z` to undo. Other
+   settings (press style, layer, name…) are in the panel.
 4. Press `F2` again to finish. Changes are saved automatically.
 
 ### Kinds of control
 
 | Kind | Behaviour | Typical use |
 |---|---|---|
-| Tap / hold | Key held = finger held there | Jump, crouch, reload, basic attack |
+| Tap / hold | Key held = finger held there. With *Mouse drags it while held*, the mouse drags that finger during mouse look | Jump, crouch, reload, basic attack; a fire button that holds the aim |
 | Toggle | One press puts the finger down, the next lifts it | Hold-to-aim, hold-to-run |
 | Rapid fire | Taps repeatedly while the key is held (2–20 per second) | Semi-automatic weapons |
 | Quick tap | Always one short tap, however long the key is held | Levelling skills, weapon switch on the wheel |
-| Move stick | Four direction keys drive a virtual stick; a sprint key throws it further | Movement (WASD) |
-| Mouse look | The mouse drags a finger inside the look area to turn the camera; one key toggles it, another gives the cursor back while held | Shooters |
-| Aimed skill | Hold the key and move the mouse to aim, release to cast | MOBA skills |
+| Move stick | Four direction keys drive a virtual stick; a sprint key throws it further; a *follow cursor* key points it at the cursor | Movement (WASD, or hold the right button as in a PC MOBA) |
+| Mouse look | The mouse drags a finger inside the look area to turn the camera; one key toggles it, another gives the cursor back while held. Separate vertical sensitivity, inverted axis, and its own sensitivity while aiming down sights | Shooters |
+| Aimed skill | Hold the key and move the mouse to aim, release to cast; or cast at once on press | MOBA skills |
 | Skill cancel | Drags the held skill onto the cancel area and lifts it | MOBAs |
 | Swipe | One press = one swipe from the first point to the second | Dashes, opening panels |
+| Layer switch | Touches nothing: switches to another key layer while held, or on/off per press | Driving, swimming, the backpack |
+| Sequence | One press taps several points in turn, one step apart; can repeat while held | Buying items, multi-button combos |
+| Pinch | Two fingers spread or close around a point; bound to the wheel by default | Zooming a map or a scope |
+| Chat | Taps the chat box and lets the keyboard type into the iPhone; `Enter` sends and returns | In-match chat |
+| Cross | Adds four buttons in a cross at once, on the four arrow keys | Games with separate direction buttons |
+
+The move stick also has a **Ramp** (it eases out to the full throw, for racing games) and a
+**Gamepad stick** setting (an analog stick drives it by how far it is pushed). Gamepad buttons are
+assigned like keys: pick a key slot in the editor and press the button on the pad.
+
+Buttons, skills, cancel, swipe and layer switches also take a **press style**: normal, double press,
+long press (about 0.3 s) or short press. One key can carry two actions, for example a short press of
+`F` to pick up and a long press to open a door.
 
 ### Starter profiles
 
 In the editor, **From template…** creates a layout for two genres:
 
 - **Shooter** (PUBG Mobile, Free Fire…): WASD with Shift to sprint, mouse look (`` ` `` toggles
-  it, hold `Alt` for the cursor), left button fires, right button aims, plus action keys.
-- **MOBA** (Arena of Valor…): WASD to move, `Q` `E` `R` as skills aimed with the cursor, `X`
-  cancels, `Space` attacks.
+  it, hold `Alt` for the cursor), left button fires and steers the aim, right button aims down
+  sights at a lower sensitivity, plus action keys.
+- **MOBA** (Arena of Valor…): WASD or hold the right button to move, `Q` `E` `R` as skills aimed
+  with the cursor, `X` cancels, `Space` attacks.
 
 The positions in a template are only a starting point. Every game, phone and player has a
 different layout, so each control needs to be dragged onto its real place on your screen.
+
+The [`profiles/`](profiles/) folder holds more profiles by genre (shooter, MOBA, racing);
+**Profile > Import a profile…** opens straight into it, and **Export this profile…** saves yours to
+a file to share. A profile records the screen shape it was arranged for; opened on a differently
+shaped screen (another iPhone, an iPad) it is refitted so every control keeps its distance from
+its screen edge.
+
+### Testing a profile outside a match
+
+Turn on **Show touches (map test)** in the Key mapping card: every finger the app is sending
+appears as a dot on the picture, so you can press a key and see where it lands. It also works
+without an iPhone (`iDeskRemote.exe --demo --landscape`).
+
+![The touch test view](docs/touch-test.png)
+<p align="center"><sub>Holding W, Space and Q with the cursor above and to the right of the character: the three blue dots are the fingers being sent.</sub></p>
 
 Profiles are text files in `dist\keymaps`; they can be edited by hand and shared. Format:
 [docs/KEYMAP.md](docs/KEYMAP.md).
@@ -233,6 +273,7 @@ iPhone ──USB──► iPhoneMirror.Core.dll (capture, decode, D3D11 presenta
 | `app/` | The app: windows, control panel, map editor, key mapping engine, touch queue |
 | `bridge/` | A wrapper around the upstream bridge (no clipboard polling, orientation reporting, latency statistics) |
 | `upstream/` | A copy of iPhoneMirror: the video core and the HID bridge. Changes: [docs/UPSTREAM_CHANGES.md](docs/UPSTREAM_CHANGES.md) |
+| `profiles/` | A library of key map profiles by genre |
 | `scripts/` | Build, driver install, bridge environment, icon generation |
 | `tests/` | Device-free tests: key mapping engine, touch queue, H.264, bridge protocol |
 

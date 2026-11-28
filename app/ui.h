@@ -22,7 +22,8 @@ namespace icon {
 inline constexpr wchar_t Settings = 0xE713, Close = 0xE711, ChevronLeft = 0xE76B, ChevronRight = 0xE76C,
     ChevronDown = 0xE70D, Link = 0xE71B, Unlink = 0xE7E8, PopOut = 0xE8A7, Dock = 0xE73F, FullScreen = 0xE740,
     Camera = 0xE722, Folder = 0xE838, Home = 0xE80F, Switcher = 0xE7C4, Lock = 0xE72E, VolumeDown = 0xE993,
-    VolumeUp = 0xE995, Mute = 0xE74F, Edit = 0xE70F, Refresh = 0xE72C, Check = 0xE73E, Document = 0xE8A5;
+    VolumeUp = 0xE995, Mute = 0xE74F, Edit = 0xE70F, Refresh = 0xE72C, Check = 0xE73E, Document = 0xE8A5,
+    Undo = 0xE7A7, Redo = 0xE7A6, Rename = 0xE8AC;
 }
 
 enum class Kind {
@@ -37,6 +38,26 @@ enum class Kind {
     Check,      // checklist row: status mark (`state`), `label`, and `value` as its detail line
     Note,       // wrapped secondary text; with `on`, a boxed block of instructions
     Gap,
+};
+
+// Small drawn illustrations for buttons (Item::art): the kinds of key-map
+// control, pictured the way they behave.
+enum Art : int {
+    ArtNone,
+    ArtTap,    // a finger resting on a spot
+    ArtToggle, // a switch
+    ArtTurbo,  // a tap echoing: repeated taps
+    ArtClick,  // one quick tap
+    ArtStick,  // a joystick pushed off-centre
+    ArtLook,   // a crosshair
+    ArtAim,    // a skill button pulled towards a direction
+    ArtCancel, // a crossed-out circle
+    ArtSwipe,  // a finger sliding along an arrow
+    ArtScene,  // stacked sheets: a switch to another layer of keys
+    ArtMacro,  // numbered steps: a sequence of taps
+    ArtPinch,  // two fingers moving apart
+    ArtChat,   // a speech bubble: typing
+    ArtCross,  // four buttons in a cross
 };
 
 // Status of a Check row.
@@ -57,6 +78,7 @@ struct Item {
     bool primary{};     // Button: filled with the accent colour
     bool tall{};        // Button: icon above the label
     int state{};        // Check: a CheckState
+    int art{};          // Button: an Art illustration drawn above the label (a taller button)
 
     bool operator==(const Item&) const = default;
 };

@@ -32,6 +32,7 @@ target_compile_definitions(idesk_input PRIVATE ${IDESK_COMMON_DEFINES})
 add_executable(iDeskRemote WIN32
     app/main.cpp
     app/bridge.cpp
+    app/gamepad.cpp
     app/overlay.cpp
     app/config.cpp
     app/ui.cpp
@@ -46,7 +47,7 @@ target_compile_options(iDeskRemote PRIVATE ${IDESK_COMMON_OPTIONS})
 target_compile_definitions(iDeskRemote PRIVATE ${IDESK_COMMON_DEFINES})
 target_include_directories(iDeskRemote PRIVATE "${IDESK_UPSTREAM}/src/Core/include")
 target_link_libraries(iDeskRemote PRIVATE idesk_input
-    "${IDESK_CORE_BIN}/iPhoneMirror.Core.lib" user32 gdi32 gdiplus msimg32 winmm shell32 ole32 windowscodecs dwmapi)
+    "${IDESK_CORE_BIN}/iPhoneMirror.Core.lib" user32 gdi32 gdiplus msimg32 winmm shell32 ole32 windowscodecs dwmapi comdlg32)
 
 # Ship the core and its runtime DLLs beside the exe.
 add_custom_command(TARGET iDeskRemote POST_BUILD

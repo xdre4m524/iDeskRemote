@@ -1,0 +1,19 @@
+# Shooter (PUBG Mobile, Free Fire and similar) - landscape, default-style button layout.
+# The positions are a starting point: open the editor (F2) and drag each control onto
+# its real place on your screen.
+aspect 2.1641
+stick W A S D 0.1500 0.7200 0.0500 sprint=LShift boost=1.80
+look Backtick 0.6200 0.4500 1.00 range=0.220 free=LAlt ads=MouseRight ads_sens=0.60
+tap MouseLeft 0.8600 0.6600 drag=1 name=Fire
+tap MouseRight 0.9300 0.4900 name=Scope
+tap Space 0.9400 0.7000 name=Jump
+tap C 0.8700 0.8800 name=Crouch
+tap Z 0.9400 0.8800 name=Prone
+tap R 0.7800 0.9000 name=Reload
+tap F 0.7000 0.5500 press=short name=Pick_up
+tap 1 0.4400 0.9200 mode=click
+tap 2 0.5600 0.9200 mode=click
+tap G 0.6500 0.9200 name=Grenade
+tap Tab 0.0500 0.9200 name=Bag
+tap M 0.9500 0.0900 name=Map
+pinch WheelUp WheelDown 0.5000 0.4500 0.0800 name=Zoom

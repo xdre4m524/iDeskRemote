@@ -54,8 +54,15 @@ tập trung vào chơi game và phát trực tiếp.
 **Map phím cho game**
 
 - Trình sửa trực quan: kéo thả nút lên màn hình, kéo để dời, cuộn chuột để đổi cỡ, nhấn phím để gán.
-- Chín loại nút: chạm/giữ, bật/tắt, bắn liên tục, bấm nhanh, cần di chuyển (có chạy nhanh),
-  ngắm bằng chuột, kỹ năng định hướng, huỷ chiêu, vuốt.
+- Mười ba loại nút: chạm/giữ, bật/tắt, bắn liên tục, bấm nhanh, cần di chuyển (có chạy nhanh),
+  ngắm bằng chuột, kỹ năng định hướng, huỷ chiêu, vuốt, đổi lớp phím, chuỗi chạm, chụm/xoè hai
+  ngón, gõ chữ (chat).
+- Tay cầm (Xbox và loại tương thích XInput): nút là phím, cần analog điều khiển cần ảo và góc nhìn.
+- Hồ sơ tự khớp khi sang máy có tỉ lệ màn hình khác; nhập, xuất và thư viện hồ sơ theo thể loại.
+- Chế độ thử: hiện ngay trên hình những điểm chạm mà app đang gửi.
+- Tổ hợp phím (Ctrl+1), nhấn đúp, nhấn giữ và nhấn nhanh cho những hành động khác nhau.
+- Lớp phím: một phím đổi cả bố cục (lái xe, mở balo…), tối đa bốn lớp.
+- Đặt tên cho từng nút; hoàn tác / làm lại trong trình sửa (Ctrl+Z / Ctrl+Y).
 - Hồ sơ mẫu cho game bắn súng và MOBA; nhiều hồ sơ, đổi nhanh trên bảng.
 - Gán được phím bàn phím, mọi nút chuột và con lăn.
 
@@ -120,35 +127,65 @@ Nhấn `F2` (hoặc **Sửa map** trên bảng). Bảng bên trái đổi thành
 
 1. **Thêm nút:** giữ chuột trên một loại nút rồi kéo thả vào vị trí của nó trên màn hình game.
 2. **Gán phím:** bấm vào nút vừa đặt rồi nhấn phím (kể cả chuột phải, chuột giữa, nút cạnh).
-   Chuột trái và con lăn chọn trong mục *Gán chuột / con lăn*.
-3. **Chỉnh:** kéo để dời, cuộn chuột để đổi cỡ, `Del` để xoá. Các thông số khác nằm trên bảng.
+   Giữ Ctrl, Shift hoặc Alt rồi nhấn phím để gán tổ hợp. Chuột trái và con lăn chọn trong mục
+   *Gán chuột / con lăn*.
+3. **Chỉnh:** kéo để dời, cuộn chuột để đổi cỡ, `Del` để xoá, `Ctrl+Z` để hoàn tác. Các thông số
+   khác (kiểu nhấn, lớp, tên…) nằm trên bảng.
 4. `F2` lần nữa để xong. Thay đổi được lưu tự động.
 
 ### Các loại nút
 
 | Loại | Hoạt động | Dùng cho |
 |---|---|---|
-| Chạm / giữ | Giữ phím = giữ ngón tay tại đó | Nhảy, ngồi, nạp đạn, đánh thường |
+| Chạm / giữ | Giữ phím = giữ ngón tay tại đó. Bật *Kéo theo chuột khi giữ* thì khi đang ngắm, chuột kéo chính ngón đó | Nhảy, ngồi, nạp đạn, đánh thường; nút bắn có ghìm tâm |
 | Bật / tắt | Nhấn một lần để đặt ngón, nhấn lần nữa để nhấc | Giữ ngắm, giữ chạy |
 | Bắn liên tục | Tự chạm lặp lại khi giữ phím (2–20 lần/giây) | Súng bắn phát một |
 | Bấm nhanh | Luôn là một cú chạm ngắn dù giữ phím bao lâu | Nâng kỹ năng, đổi súng bằng con lăn |
-| Cần di chuyển | Bốn phím hướng điều khiển cần ảo; phím chạy nhanh kéo cần ra xa hơn | Di chuyển (WASD) |
-| Ngắm bằng chuột | Chuột kéo một ngón tay trong vùng ngắm để xoay góc nhìn; một phím bật/tắt, một phím giữ để tạm lấy lại con trỏ | Game bắn súng |
-| Kỹ năng định hướng | Giữ phím rồi rê chuột để chọn hướng, nhả để tung chiêu | Kỹ năng trong MOBA |
+| Cần di chuyển | Bốn phím hướng điều khiển cần ảo; phím chạy nhanh kéo cần ra xa hơn; phím *đi theo chuột* cho cần chỉ về phía con trỏ | Di chuyển (WASD, hoặc giữ chuột phải như MOBA trên máy tính) |
+| Ngắm bằng chuột | Chuột kéo một ngón tay trong vùng ngắm để xoay góc nhìn; một phím bật/tắt, một phím giữ để tạm lấy lại con trỏ. Độ nhạy dọc riêng, đảo trục dọc, và độ nhạy riêng khi giữ phím ngắm kỹ | Game bắn súng |
+| Kỹ năng định hướng | Giữ phím rồi rê chuột để chọn hướng, nhả để tung chiêu; hoặc tung ngay khi nhấn | Kỹ năng trong MOBA |
 | Huỷ chiêu | Kéo kỹ năng đang giữ vào vùng huỷ rồi nhả | MOBA |
 | Vuốt | Một lần nhấn = một cú vuốt từ điểm đầu đến điểm cuối | Lướt, mở bảng |
+| Đổi lớp | Không chạm vào màn hình: chuyển sang lớp phím khác khi giữ, hoặc bật/tắt mỗi lần nhấn | Lái xe, bơi, mở balo |
+| Chuỗi chạm | Một lần nhấn chạm lần lượt nhiều điểm, cách nhau một nhịp; có thể lặp khi giữ | Mua đồ, combo nhiều nút |
+| Chụm / xoè | Hai ngón xoè ra hoặc chụm lại quanh một điểm; mặc định gắn vào con lăn | Phóng to bản đồ, ống ngắm |
+| Gõ chữ | Chạm vào ô chat rồi để bàn phím gõ vào iPhone; `Enter` gửi và quay lại map | Chat trong trận |
+| Chữ thập | Thêm một lúc bốn nút chạm xếp hình chữ thập, gán sẵn bốn phím mũi tên | Game dùng bốn nút hướng rời |
+
+Cần di chuyển còn có **Tăng dần** (cần đi từ từ ra hết tầm, cho game đua xe) và **Cần tay cầm**
+(cần analog của tay cầm điều khiển theo lực đẩy). Nút tay cầm được gán như phím: chọn ô phím trong
+trình sửa rồi bấm nút trên tay cầm.
+
+Các nút chạm, kỹ năng, huỷ chiêu, vuốt và đổi lớp còn có **kiểu nhấn**: thường, nhấn đúp, nhấn giữ
+(khoảng 0,3 giây) hoặc nhấn nhanh. Một phím có thể mang hai hành động, ví dụ nhấn nhanh `F` để nhặt
+đồ và giữ `F` để mở cửa.
 
 ### Hồ sơ mẫu
 
 Trong trình sửa, **Hồ sơ mẫu…** tạo sẵn bố cục cho hai thể loại:
 
 - **Bắn súng** (PUBG Mobile, Free Fire…): WASD + Shift chạy nhanh, ngắm bằng chuột (phím `` ` ``
-  bật/tắt, giữ `Alt` để lấy lại con trỏ), chuột trái bắn, chuột phải ngắm, các phím hành động.
-- **MOBA** (Liên Quân…): WASD di chuyển, `Q` `E` `R` là kỹ năng định hướng theo con trỏ,
-  `X` huỷ chiêu, `Space` đánh thường.
+  bật/tắt, giữ `Alt` để lấy lại con trỏ), chuột trái bắn và ghìm tâm, chuột phải ngắm kỹ với độ
+  nhạy thấp hơn, các phím hành động.
+- **MOBA** (Liên Quân…): WASD hoặc giữ chuột phải để di chuyển, `Q` `E` `R` là kỹ năng định hướng
+  theo con trỏ, `X` huỷ chiêu, `Space` đánh thường.
 
 Vị trí nút trong hồ sơ mẫu chỉ là điểm khởi đầu. Mỗi game, mỗi máy và mỗi người chơi có bố cục
 khác nhau, nên bạn cần kéo từng nút cho khớp với màn hình của mình.
+
+Thư mục [`profiles/`](profiles/) chứa thêm hồ sơ theo thể loại (bắn súng, MOBA, đua xe); mục
+**Hồ sơ > Nhập hồ sơ từ file…** mở thẳng thư mục đó, và **Xuất hồ sơ này…** lưu hồ sơ của bạn ra
+file để chia sẻ. Hồ sơ ghi lại tỉ lệ màn hình nó được xếp cho; mở trên máy có tỉ lệ khác (iPhone
+đời khác, iPad), app tự xếp lại để mỗi nút giữ nguyên khoảng cách tới mép màn hình.
+
+### Thử hồ sơ không cần vào trận
+
+Bật **Hiện điểm chạm (thử map)** ở nhóm Map phím: mỗi ngón tay app đang gửi hiện thành một chấm
+ngay trên hình, nên có thể bấm phím và xem nó chạm vào đâu. Chạy được cả khi chưa kết nối iPhone
+(`iDeskRemote.exe --demo --landscape`).
+
+![Chế độ thử điểm chạm](docs/touch-test.png)
+<p align="center"><sub>Giữ W, Space và Q với con trỏ ở phía trên bên phải nhân vật: ba chấm xanh là ba ngón tay đang được gửi.</sub></p>
 
 Hồ sơ là file văn bản trong `dist\keymaps`, có thể sửa tay hoặc chia sẻ cho người khác. Định dạng
 chi tiết: [docs/KEYMAP.md](docs/KEYMAP.md).
@@ -230,6 +267,7 @@ iPhone ──USB──► iPhoneMirror.Core.dll (thu hình, giải mã, vẽ D3D
 | `app/` | Ứng dụng: cửa sổ, bảng điều khiển, trình sửa map, engine map phím, hàng đợi chạm |
 | `bridge/` | Lớp bọc quanh bộ điều khiển của upstream (tắt đọc clipboard, báo hướng máy, đo độ trễ) |
 | `upstream/` | Bản sao iPhoneMirror: lõi video và bộ điều khiển HID. Các thay đổi: [docs/UPSTREAM_CHANGES.md](docs/UPSTREAM_CHANGES.md) |
+| `profiles/` | Thư viện hồ sơ map phím theo thể loại |
 | `scripts/` | Build, cài driver, tạo môi trường bộ điều khiển, tạo icon |
 | `tests/` | Kiểm thử không cần thiết bị: engine map phím, hàng đợi chạm, H.264, giao thức bộ điều khiển |
 

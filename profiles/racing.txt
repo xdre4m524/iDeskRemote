@@ -1,0 +1,13 @@
+# Racing with on-screen left/right steering and pedals - landscape.
+# Keyboard: A/D steer (the stick eases over 250 ms), W gas, S brake, Space drift, Shift nitro.
+# Gamepad: left stick steers, right trigger gas, left trigger brake, A drift, B nitro.
+aspect 2.1641
+stick None A None D 0.1500 0.7800 0.0600 ramp=250 pad=left
+tap W 0.9000 0.7800 name=Gas
+tap PadRT 0.9000 0.7800
+tap S 0.7600 0.8400 name=Brake
+tap PadLT 0.7600 0.8400
+tap Space 0.9000 0.5200 name=Drift
+tap PadA 0.9000 0.5200
+tap LShift 0.7600 0.5600 name=Nitro
+tap PadB 0.7600 0.5600

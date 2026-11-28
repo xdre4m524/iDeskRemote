@@ -6,6 +6,9 @@
 
 #include <cmath>
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -354,6 +357,440 @@ void test_mapper_aim_and_swipe() {
     CHECK(recorder.events.size() == after_swipe);
 }
 
+void test_round_trip_of_new_options() {
+    KeyMap map;
+    std::string error;
+    CHECK(map.parse("tap MouseLeft 0.86 0.66 drag=1 name=Fire\n"
+                    "tap LCtrl+1 0.2 0.2 mode=click press=double layer=2 name=Med_kit\n"
+                    "stick W A S D 0.15 0.72 0.05 sprint=LShift boost=1.8 mouse=MouseRight\n"
+                    "stick Up Left Down Right 0.2 0.8 0.06 layer=2\n"
+                    "look Backtick 0.62 0.45 1.20 range=0.22 free=LAlt sens_y=0.80 invert=1 ads=MouseRight ads_sens=0.50\n"
+                    "aim Q 0.73 0.87 0.045 reach=0.25 cast=press press=short\n"
+                    "scene Tab 0.05 0.5 2 mode=toggle\n"
+                    "scene V 0.05 0.6 3\n", error));
+    CHECK(error.empty() && map.items.size() == 8);
+    CHECK(map.items[0].drag && map.items[0].name == "Fire");
+    CHECK(map.items[1].mod == key_from_name("LCtrl") && map.items[1].key == key_from_name("1"));
+    CHECK(map.items[1].press == PressStyle::Double && map.items[1].layer == 2 && map.items[1].name == "Med kit");
+    CHECK(map.items[2].alt == MouseRight && map.items[3].layer == 2); // one stick per layer
+    CHECK(near(map.items[4].value2, 0.8F) && map.items[4].invert && map.items[4].alt == MouseRight &&
+        near(map.items[4].value3, 0.5F));
+    CHECK(map.items[5].quick && map.items[5].press == PressStyle::Short);
+    CHECK(map.items[6].type == BindingType::Scene && map.items[6].mode == TapMode::Toggle && near(map.items[6].value, 2.0F));
+    CHECK(map.items[7].mode == TapMode::Hold && near(map.items[7].value, 3.0F));
+    CHECK(map.resolve(BindingType::Stick, 1) == 2 && map.resolve(BindingType::Stick, 2) == 3 &&
+        map.resolve(BindingType::Stick, 3) == 2 && map.resolve(BindingType::Look, 4) == 4);
+    CHECK(map.uses(key_from_name("LCtrl")) && map.uses(MouseRight));
+    KeyMap again;
+    CHECK(again.parse(map.serialize(), error));
+    CHECK(again == map);
+
+    CHECK(!map.parse("scene Tab 0.1 0.1 1\n", error));        // layer 1 is where a scene returns to
+    CHECK(!map.parse("scene Tab 0.1 0.1 2 mode=turbo\n", error));
+    CHECK(!map.parse("tap Q 0.1 0.1 layer=5\n", error));
+    CHECK(!map.parse("tap Bogus+Q 0.1 0.1\n", error));
+    CHECK(!map.parse("stick W A S D 0.1 0.1 0.05 press=double\n", error)); // a stick has no press style
+    CHECK(!map.parse("aim Q 0.1 0.1 0.05 cast=maybe\n", error));
+}
+
+void test_combinations_and_press_styles() {
+    KeyMap map;
+    std::string error;
+    CHECK(map.parse("tap 1 0.1 0.1\n"
+                    "tap LCtrl+1 0.2 0.2\n"
+                    "tap E 0.3 0.3 press=double\n"
+                    "tap F 0.4 0.4 press=long\n"
+                    "tap F 0.5 0.5 press=short\n", error));
+    Recorder recorder;
+    KeyMapper mapper(recorder);
+    mapper.set_map(map);
+    const auto one = key_from_name("1"), ctrl = key_from_name("LCtrl"), e = key_from_name("E"), f = key_from_name("F");
+    const auto last = [&]() -> const TouchEvent& { return recorder.events.back().event; };
+
+    // The plain key and the combination each get their own press.
+    mapper.on_key(one, true, 0);
+    CHECK(recorder.events.size() == 1 && near(last().x, 0.1F));
+    mapper.on_key(one, false, 10);
+    CHECK(mapper.on_key(ctrl, true, 20)); // a modifier used in a combination counts as bound
+    mapper.on_key(one, true, 30);
+    CHECK(recorder.events.size() == 3 && last().action == TouchAction::Down && near(last().x, 0.2F));
+    mapper.on_key(ctrl, false, 40); // letting go of the modifier first does not strand the finger
+    mapper.on_key(one, false, 50);
+    CHECK(recorder.events.size() == 4 && last().action == TouchAction::Up && near(last().x, 0.2F));
+
+    // Double press: the first press does nothing, a quick second one acts.
+    recorder.events.clear();
+    mapper.on_key(e, true, 1000);
+    mapper.on_key(e, false, 1050);
+    CHECK(recorder.events.empty());
+    mapper.on_key(e, true, 1000 + KeyMapper::DoubleMs);
+    CHECK(recorder.events.size() == 1 && last().action == TouchAction::Down);
+    mapper.on_key(e, false, 1400);
+    CHECK(recorder.events.size() == 2 && last().action == TouchAction::Up);
+    mapper.on_key(e, true, 3000); // too slow: two single presses
+    mapper.on_key(e, false, 3050);
+    mapper.on_key(e, true, 3051 + KeyMapper::DoubleMs);
+    mapper.on_key(e, false, 3500);
+    CHECK(recorder.events.size() == 2);
+
+    // One key, two meanings: a short press and a long press.
+    recorder.events.clear();
+    mapper.on_key(f, true, 5000);
+    mapper.tick(5100);
+    CHECK(recorder.events.empty()); // not known yet which it is
+    mapper.on_key(f, false, 5120);  // short: tapped at the "short" spot
+    CHECK(recorder.events.size() == 1 && near(last().x, 0.5F));
+    mapper.tick(5120 + KeyMapper::ClickMs);
+    CHECK(recorder.events.size() == 2 && last().action == TouchAction::Up && near(last().x, 0.5F));
+    recorder.events.clear();
+    mapper.on_key(f, true, 6000);
+    mapper.tick(6000 + KeyMapper::LongMs - 1);
+    CHECK(recorder.events.empty());
+    mapper.tick(6000 + KeyMapper::LongMs); // long: held at the "long" spot until released
+    CHECK(recorder.events.size() == 1 && near(last().x, 0.4F));
+    mapper.on_key(f, false, 7000);
+    CHECK(recorder.events.size() == 2 && last().action == TouchAction::Up && near(last().x, 0.4F));
+    mapper.tick(7100);
+    CHECK(recorder.events.size() == 2); // and no short tap afterwards
+}
+
+void test_shooter_mechanics() {
+    KeyMap map;
+    std::string error;
+    CHECK(map.parse("look Tab 0.6 0.5 1.0 range=0.2 sens_y=0.5 ads=MouseRight ads_sens=0.5\n"
+                    "tap MouseLeft 0.85 0.65 drag=1\n", error));
+    Recorder recorder;
+    KeyMapper mapper(recorder);
+    mapper.set_map(map);
+    mapper.set_aspect(2.0F);
+    const auto last = [&]() -> const TouchEvent& { return recorder.events.back().event; };
+    mapper.on_key(key_from_name("Tab"), true, 0);
+    mapper.on_key(key_from_name("Tab"), false, 0);
+
+    // Vertical sensitivity is its own ratio.
+    mapper.on_mouse_delta(100, 100, 100);
+    CHECK(near(last().x, 0.6F + 100 * 0.0006F) && near(last().y, 0.5F + 100 * 0.0006F * 0.5F * 2.0F));
+    // Aiming down sights slows the turn.
+    CHECK(mapper.on_key(MouseRight, true, 200));
+    const float before = last().x;
+    mapper.on_mouse_delta(100, 0, 210);
+    CHECK(near(last().x, before + 100 * 0.0006F * 0.5F));
+    mapper.on_key(MouseRight, false, 220);
+
+    // Holding fire: the firing finger is the one the mouse drags.
+    recorder.events.clear();
+    mapper.on_key(MouseLeft, true, 300);
+    const int fire = last().id;
+    CHECK(last().action == TouchAction::Down && near(last().x, 0.85F));
+    mapper.on_mouse_delta(50, 0, 310);
+    CHECK(recorder.events.size() == 2 && last().id == fire && last().action == TouchAction::Move &&
+        near(last().x, 0.85F + 50 * 0.0006F));
+    // Out of room around the button: the look finger carries on.
+    mapper.on_mouse_delta(300, 0, 320);
+    CHECK(last().id != fire && last().action == TouchAction::Move);
+    mapper.on_key(MouseLeft, false, 400);
+    bool fire_lifted = false;
+    for (const auto& recorded : recorder.events)
+        fire_lifted |= recorded.event.id == fire && recorded.event.action == TouchAction::Up;
+    CHECK(fire_lifted);
+
+    // Inverted vertical axis.
+    KeyMap inverted;
+    CHECK(inverted.parse("look Tab 0.6 0.5 1.0 invert=1\n", error));
+    Recorder second;
+    KeyMapper flipped(second);
+    flipped.set_map(inverted);
+    flipped.set_aspect(1.0F);
+    flipped.on_key(key_from_name("Tab"), true, 0);
+    flipped.on_mouse_delta(0, 100, 10);
+    CHECK(second.events.back().event.y < 0.5F);
+}
+
+void test_moba_mechanics() {
+    KeyMap map;
+    std::string error;
+    CHECK(map.parse("origin 0.5 0.5\n"
+                    "stick W A S D 0.2 0.7 0.1 mouse=MouseRight\n"
+                    "aim Q 0.7 0.8 0.1 reach=0.2 cast=press\n", error));
+    Recorder recorder;
+    KeyMapper mapper(recorder);
+    mapper.set_map(map);
+    mapper.set_aspect(2.0F);
+    const auto last = [&]() -> const TouchEvent& { return recorder.events.back().event; };
+
+    // Right button held: the stick points from the character to the cursor.
+    mapper.on_cursor(0.9F, 0.5F);
+    CHECK(mapper.on_key(MouseRight, true, 0));
+    CHECK(recorder.events.size() == 2 && recorder.events[0].event.action == TouchAction::Down);
+    CHECK(near(last().x, 0.3F) && near(last().y, 0.7F));
+    mapper.on_cursor(0.5F, 0.1F); // cursor above the character: walk up
+    CHECK(near(last().x, 0.2F) && near(last().y, 0.7F - 0.1F * 2.0F));
+    mapper.on_cursor(0.5F, 0.1F); // an unchanged direction sends nothing
+    CHECK(recorder.events.size() == 3);
+    mapper.on_cursor(0.505F, 0.5F); // on the character: stand still
+    CHECK(last().action == TouchAction::Up && last().id == KeyMapper::StickContact);
+    mapper.on_key(MouseRight, false, 100);
+
+    // A skill cast on press: lands, is pulled towards the cursor, lifts by itself.
+    recorder.events.clear();
+    mapper.on_cursor(0.7F, 0.5F);
+    mapper.on_key(key_from_name("Q"), true, 1000);
+    CHECK(recorder.events.size() == 2 && near(last().x, 0.8F) && last().precise);
+    mapper.tick(1000 + KeyMapper::QuickCastMs - 1);
+    CHECK(recorder.events.size() == 2);
+    mapper.tick(1000 + KeyMapper::QuickCastMs);
+    CHECK(recorder.events.size() == 3 && last().action == TouchAction::Up && last().precise);
+    mapper.on_key(key_from_name("Q"), false, 1500); // the key coming up later adds nothing
+    CHECK(recorder.events.size() == 3);
+}
+
+void test_layers() {
+    KeyMap map;
+    std::string error;
+    CHECK(map.parse("tap Space 0.9 0.8\n"                 // every layer
+                    "tap F 0.5 0.5 layer=1\n"             // on foot only
+                    "tap F 0.3 0.3 layer=2\n"             // in the vehicle
+                    "stick W A S D 0.2 0.7 0.1 layer=1\n"
+                    "stick W A S D 0.3 0.8 0.1 layer=2\n"
+                    "scene V 0.05 0.5 2 mode=toggle\n"
+                    "scene Tab 0.05 0.6 3\n", error));
+    Recorder recorder;
+    KeyMapper mapper(recorder);
+    mapper.set_map(map);
+    mapper.set_aspect(1.0F);
+    const auto f = key_from_name("F"), v = key_from_name("V"), w = key_from_name("W"), tab = key_from_name("Tab");
+    const auto last = [&]() -> const TouchEvent& { return recorder.events.back().event; };
+
+    CHECK(mapper.layer() == 1);
+    mapper.on_key(f, true, 0);
+    CHECK(recorder.events.size() == 1 && near(last().x, 0.5F));
+    mapper.on_key(w, true, 10);
+    CHECK(near(recorder.events[1].event.x, 0.2F)); // the on-foot stick
+    // Switching layers lets go of what belongs to the old one.
+    recorder.events.clear();
+    mapper.on_key(v, true, 100);
+    mapper.on_key(v, false, 110);
+    CHECK(mapper.layer() == 2);
+    int ups = 0;
+    for (const auto& recorded : recorder.events) ups += recorded.event.action == TouchAction::Up;
+    CHECK(ups == 2); // the F finger and the stick
+    mapper.on_key(f, false, 120);
+    mapper.on_key(w, false, 120);
+
+    recorder.events.clear();
+    mapper.on_key(f, true, 200);
+    CHECK(recorder.events.size() == 1 && near(last().x, 0.3F)); // the vehicle's F
+    mapper.on_key(f, false, 210);
+    mapper.on_key(w, true, 220);
+    CHECK(near(recorder.events[2].event.x, 0.3F)); // and the vehicle's stick
+    mapper.on_key(w, false, 230);
+    mapper.on_key(key_from_name("Space"), true, 240);
+    CHECK(last().action == TouchAction::Down && near(last().x, 0.9F)); // shared bindings work everywhere
+    mapper.on_key(key_from_name("Space"), false, 250);
+
+    mapper.on_key(v, true, 300); // toggle back
+    mapper.on_key(v, false, 310);
+    CHECK(mapper.layer() == 1);
+    // A hold scene is only in force while its key is down.
+    mapper.on_key(tab, true, 400);
+    CHECK(mapper.layer() == 3);
+    recorder.events.clear();
+    mapper.on_key(f, true, 410); // F has no binding in layer 3, but stays "bound"
+    CHECK(recorder.events.empty());
+    mapper.on_key(f, false, 420);
+    mapper.on_key(tab, false, 430);
+    CHECK(mapper.layer() == 1);
+
+    mapper.on_key(v, true, 500);
+    mapper.release_all(); // losing focus returns to the normal layer
+    CHECK(mapper.layer() == 1);
+}
+
+void test_macro_pinch_and_chat() {
+    KeyMap map;
+    std::string error;
+    CHECK(map.parse("macro G 100 0.1 0.1 0.2 0.2 0.3 0.3\n"
+                    "macro H 100 0.6 0.6 0.7 0.7 loop=1\n"
+                    "pinch WheelUp WheelDown 0.5 0.5 0.1\n"
+                    "chat Enter 0.5 0.9\n"
+                    "tap Space 0.9 0.8\n", error));
+    CHECK(map.items[0].path.size() == 4 && near(map.items[0].value, 100.0F) && map.items[1].loop);
+    KeyMap again;
+    CHECK(again.parse(map.serialize(), error) && again == map);
+    CHECK(!map.parse("macro G 100 0.1\n", error) && !map.parse("pinch A B 0.5 0.5 0.9\n", error));
+
+    Recorder recorder;
+    KeyMapper mapper(recorder);
+    mapper.set_map(again);
+    mapper.set_aspect(1.0F);
+    const auto g = key_from_name("G"), h = key_from_name("H"), enter = key_from_name("Enter");
+    const auto count = [&](TouchAction action) {
+        int total = 0;
+        for (const auto& recorded : recorder.events) total += recorded.event.action == action;
+        return total;
+    };
+    const auto last = [&]() -> const TouchEvent& { return recorder.events.back().event; };
+
+    // A macro taps its points in turn, however briefly the key is pressed.
+    mapper.on_key(g, true, 1000);
+    mapper.on_key(g, false, 1010);
+    CHECK(recorder.events.size() == 1 && near(last().x, 0.1F));
+    for (std::uint64_t now = 1010; now <= 1400; now += 10) mapper.tick(now);
+    CHECK(count(TouchAction::Down) == 3 && count(TouchAction::Up) == 3);
+    CHECK(near(recorder.events[2].event.x, 0.2F) && near(recorder.events[4].event.x, 0.3F));
+
+    // A looping macro repeats while held and finishes its round when let go.
+    recorder.events.clear();
+    mapper.on_key(h, true, 2000);
+    for (std::uint64_t now = 2010; now <= 2450; now += 10) mapper.tick(now);
+    CHECK(count(TouchAction::Down) == 5); // 0.6, 0.7, 0.6, 0.7, 0.6
+    mapper.on_key(h, false, 2450);
+    for (std::uint64_t now = 2460; now <= 3000; now += 10) mapper.tick(now);
+    CHECK(count(TouchAction::Down) == 6 && count(TouchAction::Up) == 6);
+
+    // Pinch: two fingers spread (zoom in) or close (zoom out), then lift.
+    recorder.events.clear();
+    CHECK(mapper.on_key(WheelUp, true, 4000));
+    mapper.on_key(WheelUp, false, 4000);
+    CHECK(recorder.events.size() == 2 && recorder.events[0].event.id != recorder.events[1].event.id);
+    CHECK(near(recorder.events[0].event.x, 0.5F - 0.03F) && near(recorder.events[1].event.x, 0.5F + 0.03F));
+    mapper.on_key(WheelUp, true, 4010); // a second notch during the gesture does not start another
+    CHECK(recorder.events.size() == 2);
+    for (std::uint64_t now = 4010; now <= 4200; now += 10) mapper.tick(now);
+    CHECK(count(TouchAction::Up) == 2 && near(recorder.events[recorder.events.size() - 2].event.x, 0.4F) &&
+        near(last().x, 0.6F));
+    recorder.events.clear();
+    mapper.on_key(WheelDown, true, 5000);
+    CHECK(near(recorder.events[0].event.x, 0.4F)); // starts wide
+    for (std::uint64_t now = 5010; now <= 5200; now += 10) mapper.tick(now);
+    CHECK(near(last().x, 0.53F) && last().action == TouchAction::Up);
+
+    // Chat: the box is tapped and the keyboard types until Enter (or Esc).
+    recorder.events.clear();
+    mapper.on_key(key_from_name("Space"), true, 6000);
+    CHECK(!mapper.typing());
+    CHECK(mapper.on_key(enter, true, 6100) && mapper.typing());
+    CHECK(count(TouchAction::Up) == 1); // Space let go of the screen
+    CHECK(last().action == TouchAction::Down && near(last().y, 0.9F));
+    CHECK(mapper.on_key(enter, false, 6150) && mapper.typing()); // the opening key's own release
+    mapper.tick(6200);
+    CHECK(last().action == TouchAction::Up);
+    const auto typed = recorder.events.size();
+    CHECK(!mapper.on_key(key_from_name("Space"), true, 6300)); // typed, not mapped
+    CHECK(!mapper.on_key(key_from_name("Space"), false, 6310));
+    CHECK(!mapper.on_key(enter, true, 6400) && mapper.typing()); // Enter reaches the phone to send
+    CHECK(!mapper.on_key(enter, false, 6450) && !mapper.typing());
+    CHECK(recorder.events.size() == typed);
+    CHECK(mapper.on_key(key_from_name("Space"), true, 6500)); // mapping is back
+    CHECK(recorder.events.size() == typed + 1);
+}
+
+void test_ramp_and_gamepad() {
+    KeyMap map;
+    std::string error;
+    CHECK(map.parse("stick W A S D 0.2 0.7 0.1 ramp=200 pad=left\n"
+                    "look Tab 0.6 0.5 1.0 range=0.3 pad=right\n"
+                    "tap PadA 0.9 0.8\n", error));
+    CHECK(near(map.items[0].ramp, 200.0F) && map.items[0].pad == 1 && map.items[1].pad == 2);
+    KeyMap again;
+    CHECK(again.parse(map.serialize(), error) && again == map);
+    CHECK(key_from_name("PadLT") == PadLT && key_name(PadRight) == "PadRight");
+
+    Recorder recorder;
+    KeyMapper mapper(recorder);
+    mapper.set_map(map);
+    mapper.set_aspect(1.0F);
+    const auto last = [&]() -> const TouchEvent& { return recorder.events.back().event; };
+
+    // A ramping stick lands on its centre and travels to the full throw.
+    mapper.tick(1000);
+    mapper.on_key(key_from_name("D"), true, 1000);
+    CHECK(recorder.events.size() == 1 && last().action == TouchAction::Down && near(last().x, 0.2F));
+    mapper.tick(1100); // half the ramp
+    CHECK(last().action == TouchAction::Move && near(last().x, 0.25F));
+    mapper.tick(1200);
+    CHECK(near(last().x, 0.3F));
+    const auto settled = recorder.events.size();
+    mapper.tick(1300);
+    CHECK(recorder.events.size() == settled); // arrived: nothing more to send
+    mapper.on_key(key_from_name("D"), false, 1300);
+    mapper.tick(1400); // and it eases back before lifting
+    CHECK(last().action == TouchAction::Move && near(last().x, 0.25F));
+    mapper.tick(1500);
+    CHECK(last().action == TouchAction::Up && last().id == KeyMapper::StickContact);
+
+    // The left gamepad stick drives it, analog: a gentle push is a short throw.
+    recorder.events.clear();
+    mapper.on_pad_stick(1, 0.6F, 0.0F); // half way past the dead zone
+    mapper.tick(1600);
+    mapper.tick(2000);
+    CHECK(near(last().x, 0.2F + 0.1F * 0.5F));
+    mapper.on_pad_stick(1, 0.1F, 0.05F); // inside the dead zone: rest
+    mapper.tick(2400);
+    CHECK(last().action == TouchAction::Up);
+
+    // Gamepad buttons are keys.
+    recorder.events.clear();
+    CHECK(mapper.on_key(PadA, true, 3000));
+    CHECK(last().action == TouchAction::Down && near(last().x, 0.9F));
+    mapper.on_key(PadA, false, 3010);
+
+    // The right stick turns the camera while it is pushed, without mouse look being on.
+    recorder.events.clear();
+    mapper.tick(4000);
+    mapper.on_pad_stick(2, 1.0F, 0.0F);
+    mapper.tick(4010);
+    CHECK(recorder.events.size() == 2 && recorder.events[0].event.action == TouchAction::Down &&
+        near(recorder.events[0].event.x, 0.6F));
+    CHECK(near(last().x, 0.6F + 10 * 1.4F * 0.0006F));
+    mapper.tick(4020);
+    CHECK(near(last().x, 0.6F + 20 * 1.4F * 0.0006F));
+    mapper.on_pad_stick(2, 0.0F, 0.0F);
+    const auto stopped = recorder.events.size();
+    mapper.tick(4030);
+    CHECK(recorder.events.size() == stopped);
+}
+
+void test_profile_refit() {
+    KeyMap map;
+    std::string error;
+    // Set up on a 20:9 picture (2.2222), now shown on 4:3 (1.3333).
+    CHECK(map.parse("aspect 2.2222\n"
+                    "origin 0.5 0.55\n"
+                    "stick W A S D 0.15 0.72 0.06\n"   // left edge
+                    "tap Space 0.90 0.80\n"            // right edge
+                    "tap M 0.50 0.10\n"                // middle
+                    "aim Q 0.75 0.85 0.045 reach=0.25\n"
+                    "swipe F 0.80 0.50 0.85 0.30 120\n"
+                    "macro G 100 0.10 0.90 0.95 0.90\n", error));
+    CHECK(near(map.aspect, 2.2222F));
+    KeyMap portrait = map;
+    CHECK(!portrait.adapt(0.46F) && portrait == map); // another orientation: left alone
+    KeyMap unmarked;
+    CHECK(unmarked.parse("tap Space 0.9 0.8\n", error) && !unmarked.adapt(1.3333F));
+
+    CHECK(map.adapt(1.3333F));
+    const float scale = 2.2222F / 1.3333F;
+    CHECK(near(map.aspect, 1.3333F));
+    // The same distance from its edge, counted in picture heights.
+    CHECK(near(map.items[0].x, 0.15F * scale) && near(map.items[0].y, 0.72F));
+    CHECK(near(map.items[0].radius, 0.06F * scale)); // and the same size on screen
+    CHECK(near(map.items[1].x, 1.0F - 0.10F * scale));
+    CHECK(near(map.items[2].x, 0.5F));
+    CHECK(near(map.items[3].x, 1.0F - 0.25F * scale) && near(map.items[3].radius, 0.045F * scale));
+    // A swipe keeps its shape: both ends move with the start's edge.
+    CHECK(near(map.items[4].x, 1.0F - 0.20F * scale) && near(map.items[4].x2, 1.0F - 0.15F * scale));
+    // Macro points are separate buttons, each by its own edge.
+    CHECK(near(map.items[5].x, 0.10F * scale) && near(map.items[5].path[0], 1.0F - 0.05F * scale));
+    CHECK(near(map.origin_x, 0.5F) && near(map.origin_y, 0.55F));
+
+    KeyMap back = map;
+    CHECK(back.adapt(2.2222F));
+    CHECK(near(back.items[0].x, 0.15F) && near(back.items[1].x, 0.90F) && near(back.items[3].radius, 0.045F));
+    KeyMap again;
+    CHECK(again.parse(map.serialize(), error) && near(again.aspect, 1.3333F));
+}
+
 void test_queue() {
     const auto t0 = Clock::time_point{} + 1h;
     const auto interval = 4ms;
@@ -560,13 +997,41 @@ void test_pointer_edge_assist() {
 
 } // namespace
 
-int main() {
+// Every profile shipped in the library must load, and survive a round trip.
+void test_profile_library(const char* directory) {
+    int profiles = 0;
+    for (const auto& entry : std::filesystem::directory_iterator(directory)) {
+        if (entry.path().extension() != ".txt") continue;
+        ++profiles;
+        std::ifstream file(entry.path(), std::ios::binary);
+        std::stringstream text;
+        text << file.rdbuf();
+        KeyMap map, again;
+        std::string error;
+        const bool parsed = map.parse(text.str(), error);
+        if (!parsed) std::printf("%s: %s\n", entry.path().filename().string().c_str(), error.c_str());
+        CHECK(parsed && !map.items.empty() && map.aspect > 1.0F);
+        CHECK(again.parse(map.serialize(), error) && again == map);
+    }
+    CHECK(profiles >= 3);
+}
+
+int main(int argc, char** argv) {
+    if (argc > 1) test_profile_library(argv[1]);
     test_key_names();
     test_pointer_edge_assist();
     test_parse_and_serialize();
     test_mapper_taps_and_stick();
     test_mapper_tap_modes();
     test_mapper_aim_and_swipe();
+    test_round_trip_of_new_options();
+    test_combinations_and_press_styles();
+    test_shooter_mechanics();
+    test_moba_mechanics();
+    test_layers();
+    test_macro_pinch_and_chat();
+    test_ramp_and_gamepad();
+    test_profile_refit();
     test_mapper_look();
     test_queue();
     if (failures) {

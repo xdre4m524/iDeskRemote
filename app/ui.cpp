@@ -31,6 +31,7 @@ constexpr int RowHeight = 34;
 constexpr int InfoHeight = 23;
 constexpr int ButtonHeight = 34;
 constexpr int TallButtonHeight = 50;
+constexpr int ArtButtonHeight = 76; // illustration above the label
 constexpr int ButtonGap = 8;
 constexpr int IconButtonSize = 32;
 constexpr int CheckHeight = 46;
@@ -90,6 +91,169 @@ void fill_circle(Gdiplus::Graphics& graphics, int centre_x, int centre_y, int ra
     graphics.FillEllipse(&brush, static_cast<Gdiplus::REAL>(centre_x - radius),
         static_cast<Gdiplus::REAL>(centre_y - radius), static_cast<Gdiplus::REAL>(radius * 2),
         static_cast<Gdiplus::REAL>(radius * 2));
+}
+
+// Draws one of the Art illustrations centred in `box`. `unit` is one
+// device-independent pixel; `ink` outlines, `accent` marks the finger.
+void draw_art(Gdiplus::Graphics& g, int art, const RECT& box, COLORREF ink, COLORREF accent, Gdiplus::REAL unit) {
+    using Gdiplus::REAL;
+    const REAL cx = static_cast<REAL>(box.left + box.right) / 2, cy = static_cast<REAL>(box.top + box.bottom) / 2;
+    const auto tint = [](COLORREF color, int alpha) {
+        return Gdiplus::Color(static_cast<BYTE>(alpha), GetRValue(color), GetGValue(color), GetBValue(color));
+    };
+    Gdiplus::Pen line(tint(ink, 235), 1.7F * unit);
+    line.SetStartCap(Gdiplus::LineCapRound);
+    line.SetEndCap(Gdiplus::LineCapRound);
+    const Gdiplus::SolidBrush finger(tint(accent, 255));
+    const auto ring = [&](REAL x, REAL y, REAL radius, const Gdiplus::Pen& pen) {
+        g.DrawEllipse(&pen, x - radius, y - radius, radius * 2, radius * 2);
+    };
+    const auto dot = [&](REAL x, REAL y, REAL radius, const Gdiplus::Brush& brush) {
+        g.FillEllipse(&brush, x - radius, y - radius, radius * 2, radius * 2);
+    };
+    // A line ending in an arrowhead at (x2, y2).
+    const auto arrow = [&](REAL x1, REAL y1, REAL x2, REAL y2, const Gdiplus::Color& color) {
+        Gdiplus::Pen pen(color, 1.9F * unit);
+        pen.SetStartCap(Gdiplus::LineCapRound);
+        Gdiplus::AdjustableArrowCap cap(3.2F, 3.2F, TRUE);
+        pen.SetCustomEndCap(&cap);
+        g.DrawLine(&pen, x1, y1, x2, y2);
+    };
+    const REAL u = unit;
+    switch (art) {
+    case ArtTap:
+        ring(cx, cy, 13 * u, line);
+        dot(cx, cy, 6 * u, finger);
+        break;
+    case ArtToggle: {
+        // A switch in its "on" position.
+        const REAL width = 34 * u, height = 18 * u;
+        Gdiplus::GraphicsPath track;
+        track.AddArc(cx - width / 2, cy - height / 2, height, height, 90, 180);
+        track.AddArc(cx + width / 2 - height, cy - height / 2, height, height, 270, 180);
+        track.CloseFigure();
+        g.DrawPath(&line, &track);
+        dot(cx + width / 2 - height / 2, cy, 5.5F * u, finger);
+        break;
+    }
+    case ArtTurbo: {
+        // The same tap three times over, fading in from the left.
+        const Gdiplus::Pen faint(tint(ink, 90), 1.7F * u), mid(tint(ink, 160), 1.7F * u);
+        ring(cx - 11 * u, cy, 9 * u, faint);
+        ring(cx, cy, 9 * u, mid);
+        ring(cx + 11 * u, cy, 9 * u, line);
+        dot(cx + 11 * u, cy, 4.5F * u, finger);
+        break;
+    }
+    case ArtClick: {
+        // A dot with the short strokes of a quick tap around it.
+        dot(cx, cy + 2 * u, 5.5F * u, finger);
+        for (int stroke = 0; stroke < 5; ++stroke) {
+            const REAL angle = (-150.0F + 30.0F * static_cast<REAL>(stroke)) * 3.14159265F / 180.0F;
+            const REAL dx = std::cos(angle), dy = std::sin(angle);
+            g.DrawLine(&line, cx + dx * 10 * u, cy + 2 * u + dy * 10 * u, cx + dx * 15 * u, cy + 2 * u + dy * 15 * u);
+        }
+        break;
+    }
+    case ArtStick: {
+        ring(cx, cy, 14 * u, line);
+        // Direction ticks, and the knob pushed up and to the right.
+        const Gdiplus::Pen tick(tint(ink, 130), 1.5F * u);
+        g.DrawLine(&tick, cx, cy - 14 * u, cx, cy - 10 * u);
+        g.DrawLine(&tick, cx, cy + 10 * u, cx, cy + 14 * u);
+        g.DrawLine(&tick, cx - 14 * u, cy, cx - 10 * u, cy);
+        g.DrawLine(&tick, cx + 10 * u, cy, cx + 14 * u, cy);
+        dot(cx + 4 * u, cy - 4 * u, 6 * u, finger);
+        break;
+    }
+    case ArtLook:
+        ring(cx, cy, 10 * u, line);
+        g.DrawLine(&line, cx, cy - 16 * u, cx, cy - 6 * u);
+        g.DrawLine(&line, cx, cy + 6 * u, cx, cy + 16 * u);
+        g.DrawLine(&line, cx - 16 * u, cy, cx - 6 * u, cy);
+        g.DrawLine(&line, cx + 6 * u, cy, cx + 16 * u, cy);
+        dot(cx, cy, 2.6F * u, finger);
+        break;
+    case ArtAim: {
+        // A skill button with the range ring around it, pulled towards its target.
+        Gdiplus::Pen range(tint(ink, 150), 1.5F * u);
+        range.SetDashStyle(Gdiplus::DashStyleDash);
+        ring(cx - 3 * u, cy + 2 * u, 13 * u, range);
+        dot(cx - 3 * u, cy + 2 * u, 5 * u, finger);
+        arrow(cx + 2 * u, cy - 3 * u, cx + 15 * u, cy - 13 * u, tint(ink, 235));
+        break;
+    }
+    case ArtCancel:
+        ring(cx, cy, 13 * u, line);
+        g.DrawLine(&line, cx - 6 * u, cy - 6 * u, cx + 6 * u, cy + 6 * u);
+        g.DrawLine(&line, cx + 6 * u, cy - 6 * u, cx - 6 * u, cy + 6 * u);
+        break;
+    case ArtSwipe:
+        dot(cx - 13 * u, cy + 7 * u, 5.5F * u, finger);
+        arrow(cx - 7 * u, cy + 4 * u, cx + 16 * u, cy - 9 * u, tint(ink, 235));
+        break;
+    case ArtScene: {
+        // Three sheets, the front one in the accent colour.
+        const auto sheet = [&](REAL dx, REAL dy, const Gdiplus::Pen& pen, const Gdiplus::Brush* fill) {
+            const Gdiplus::PointF corners[]{{cx + dx, cy + dy - 6 * u}, {cx + dx + 14 * u, cy + dy},
+                {cx + dx, cy + dy + 6 * u}, {cx + dx - 14 * u, cy + dy}};
+            if (fill) g.FillPolygon(fill, corners, 4);
+            g.DrawPolygon(&pen, corners, 4);
+        };
+        const Gdiplus::Pen faint(tint(ink, 110), 1.6F * u), mid(tint(ink, 180), 1.6F * u), front(tint(accent, 255), 1.6F * u);
+        const Gdiplus::SolidBrush wash(tint(accent, 70));
+        sheet(0, 8 * u, faint, nullptr);
+        sheet(0, 2 * u, mid, nullptr);
+        sheet(0, -4 * u, front, &wash);
+        break;
+    }
+    case ArtMacro: {
+        // Three taps in a row, joined: first the accent one, then the next two.
+        const Gdiplus::Pen link(tint(ink, 130), 1.5F * u);
+        g.DrawLine(&link, cx - 14 * u, cy + 5 * u, cx, cy - 6 * u);
+        g.DrawLine(&link, cx, cy - 6 * u, cx + 14 * u, cy + 5 * u);
+        dot(cx - 14 * u, cy + 5 * u, 5.5F * u, finger);
+        ring(cx, cy - 6 * u, 5 * u, line);
+        ring(cx + 14 * u, cy + 5 * u, 5 * u, line);
+        break;
+    }
+    case ArtPinch:
+        dot(cx - 5 * u, cy + 3 * u, 4.5F * u, finger);
+        dot(cx + 5 * u, cy - 3 * u, 4.5F * u, finger);
+        arrow(cx - 9 * u, cy + 6 * u, cx - 17 * u, cy + 11 * u, tint(ink, 235));
+        arrow(cx + 9 * u, cy - 6 * u, cx + 17 * u, cy - 11 * u, tint(ink, 235));
+        break;
+    case ArtChat: {
+        // A speech bubble with a line of text.
+        Gdiplus::GraphicsPath bubble;
+        const REAL left = cx - 15 * u, top = cy - 11 * u, width = 30 * u, height = 18 * u, corner = 8 * u;
+        bubble.AddArc(left, top, corner, corner, 180, 90);
+        bubble.AddArc(left + width - corner, top, corner, corner, 270, 90);
+        bubble.AddArc(left + width - corner, top + height - corner, corner, corner, 0, 90);
+        bubble.AddLine(cx - 2 * u, top + height, cx - 8 * u, top + height + 6 * u);
+        bubble.AddLine(cx - 8 * u, top + height + 6 * u, cx - 8 * u, top + height);
+        bubble.AddArc(left, top + height - corner, corner, corner, 90, 90);
+        bubble.CloseFigure();
+        g.DrawPath(&line, &bubble);
+        for (int letter = -1; letter <= 1; ++letter) dot(cx + 7 * u * static_cast<REAL>(letter), cy - 2 * u, 1.8F * u, finger);
+        break;
+    }
+    case ArtCross: {
+        const auto key = [&](REAL dx, REAL dy, bool lit) {
+            const Gdiplus::SolidBrush wash(tint(accent, 255));
+            const Gdiplus::RectF box(cx + dx - 5 * u, cy + dy - 5 * u, 10 * u, 10 * u);
+            if (lit) g.FillRectangle(&wash, box);
+            else g.DrawRectangle(&line, box);
+        };
+        key(0, -11 * u, true);
+        key(-11 * u, 0, false);
+        key(11 * u, 0, false);
+        key(0, 11 * u, false);
+        break;
+    }
+    default:
+        break;
+    }
 }
 
 void text(HDC dc, const std::wstring& value, RECT rect, COLORREF color, UINT format) {
@@ -238,7 +402,7 @@ void Sidebar::layout() {
                 ++count;
             const int gap = scaled(ButtonGap);
             const int width = (right - left - gap * (columns - 1)) / columns;
-            const int height = scaled(item.tall ? TallButtonHeight : ButtonHeight);
+            const int height = scaled(item.art ? ArtButtonHeight : item.tall ? TallButtonHeight : ButtonHeight);
             y += scaled(2);
             for (std::size_t column = 0; column < count; ++column) {
                 const int x = left + static_cast<int>(column) * (width + gap);
@@ -381,6 +545,13 @@ void Sidebar::paint(HDC target) {
                 else if (item.on) fill = hover ? mix(accent_soft, accent_, 0.15F) : accent_soft;
                 else if (hover) fill = theme.surface_hover;
                 fill_round(graphics, rect, scaled(ControlRadius), fill);
+                if (item.art) {
+                    RECT picture = rect;
+                    picture.top += scaled(8);
+                    picture.bottom -= scaled(26); // the label's strip
+                    draw_art(graphics, item.art, picture, item.enabled ? theme.text : theme.text_off,
+                        item.enabled ? accent_ : theme.text_off, static_cast<Gdiplus::REAL>(scaled(100)) / 100.0F);
+                }
                 break;
             }
             case Kind::IconButton: {
@@ -518,6 +689,15 @@ void Sidebar::paint(HDC target) {
         case Kind::Button: {
             const COLORREF ink = !item.enabled ? theme.text_off : item.primary ? White
                 : item.on ? accent_text : theme.text;
+            if (item.art) {
+                // The illustration was drawn with the shapes; the label sits under it.
+                RECT caption = rect;
+                caption.top = rect.bottom - scaled(27);
+                caption.bottom -= scaled(6);
+                InflateRect(&caption, -scaled(3), 0);
+                text(dc, item.label, caption, ink, DT_CENTER);
+                break;
+            }
             if (item.tall) {
                 RECT glyph = rect, caption = rect;
                 glyph.bottom = rect.top + (rect.bottom - rect.top) * 58 / 100;

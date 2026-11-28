@@ -1,0 +1,18 @@
+# MOBA (Arena of Valor / Lien Quan and similar) - landscape.
+# Drag the diamond ("character") onto the spot where your hero stands, and each
+# control onto its button. Hold Q/E/R and move the mouse to aim, release to cast.
+aspect 2.1641
+origin 0.5000 0.5200
+stick W A S D 0.1600 0.7400 0.0550 mouse=MouseRight
+tap Space 0.8900 0.8200 name=Attack
+aim Q 0.7300 0.8700 0.0450 reach=0.250
+aim E 0.7900 0.6700 0.0450 reach=0.250
+aim R 0.9100 0.5700 0.0450 reach=0.250
+cancel X 0.9200 0.2600
+tap 1 0.7000 0.7600 mode=click
+tap 2 0.7500 0.5700 mode=click
+tap 3 0.8700 0.4700 mode=click
+tap F 0.6200 0.9100 name=Spell
+tap G 0.5400 0.9100 name=Heal
+tap B 0.4600 0.9100 name=Recall
+chat Enter 0.0800 0.9300

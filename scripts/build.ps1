@@ -27,7 +27,7 @@ if (-not $SkipCore) {
 
 Invoke-Checked 'app configure' { cmake -S $root -B "$root\build\app" -G $generator -A x64 | Out-Null }
 Invoke-Checked 'app build' { cmake --build "$root\build\app" --config Release -- /m /nologo /v:m }
-Invoke-Checked 'input tests' { & "$root\build\app\Release\idesk_input_tests.exe" }
+Invoke-Checked 'input tests' { & "$root\build\app\Release\idesk_input_tests.exe" "$root\profiles" }
 Invoke-Checked 'h264 tests' { & "$root\build\app\Release\h264_tests.exe" }
 $python = "$root\bridge\.venv\Scripts\python.exe"
 if (Test-Path $python) {
@@ -53,6 +53,10 @@ Copy-Item "$driver\amd64\install-filter.exe", "$driver\amd64\libusb0.sys", "$dri
 Copy-Item "$driver\x86\libusb0_x86.dll" "$setup\x86" -Force
 Copy-Item "$driver\COPYING_GPL.txt", "$driver\COPYING_LGPL.txt" $setup -Force
 Copy-Item "$root\build\app\Release\Wireless" $dist -Recurse -Force
+
+# Ready-made key map profiles, offered by the app's "Import a profile" dialog.
+New-Item -ItemType Directory -Force "$dist\profiles" | Out-Null
+Copy-Item "$root\profiles\*.txt" "$dist\profiles" -Force
 
 # Settings and the key map belong to the user: create them once, never overwrite.
 if (-not (Test-Path "$dist\idesk.cfg")) {

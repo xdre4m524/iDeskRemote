@@ -62,6 +62,12 @@ PointF stick_chip(const Metrics& m, const Binding& stick, int direction) {
     }
 }
 
+// A pinch shows its two keys side by side at the centre.
+PointF pinch_chip(const Metrics& m, const Binding& pinch, bool zoom_out) {
+    const PointF centre = at(m, pinch.x, pinch.y);
+    return {centre.X + m.chip * (zoom_out ? 1.9F : -1.9F), centre.Y};
+}
+
 PointF look_free_chip(const Metrics& m, const Binding& look) {
     const PointF centre = at(m, look.x, look.y);
     return {centre.X, centre.Y + m.chip * 2.6F};
@@ -120,9 +126,11 @@ struct Painter {
 
     // A key chip centred on `centre`. An unassigned key shows an amber "?";
     // an unassigned key that is optional (sprint, free cursor) a quiet "+".
-    void chip(PointF centre, KeyCode key, ChipStyle style, bool optional = false) const {
+    void chip(PointF centre, KeyCode key, ChipStyle style, bool optional = false, KeyCode mod = KeyNone) const {
         const bool spare = optional && key == KeyNone;
-        const std::wstring text = spare ? L"+" : short_key_name(key);
+        const std::wstring text = spare ? L"+"
+            : mod != KeyNone && key != KeyNone ? short_key_name(mod) + L"+" + short_key_name(key)
+            : short_key_name(key);
         const REAL width = std::max(m.chip * 2.0F, text_width(text, key_font) + m.chip * 0.8F);
         const RectF box(centre.X - width / 2, centre.Y - m.chip, width, m.chip * 2.0F);
         const bool unassigned = key == KeyNone && !spare;
@@ -176,6 +184,11 @@ std::wstring short_key_name(KeyCode key) {
     for (const auto& [full, compact] : Short)
         if (name == full) return compact;
     return widen(name);
+}
+
+std::wstring short_combo_name(const Binding& binding) {
+    return binding.mod != KeyNone && binding.key != KeyNone
+        ? short_key_name(binding.mod) + L"+" + short_key_name(binding.key) : short_key_name(binding.key);
 }
 
 bool Overlay::create(HINSTANCE instance, HWND owner) {
@@ -247,16 +260,66 @@ void Overlay::show(const RECT& picture, const KeyMap& map, const OverlayScene& s
             const Color outline = chosen ? accent : Color(ghost ? 140 : 230, 255, 255, 255);
             const auto chip_style = [&](int slot) { return ghost ? ChipStyle::Ghost : style(index, slot); };
             const PointF below{centre.X, centre.Y + m.chip * 1.75F};
+            // The player's own label for a control wins over the generic caption.
+            const std::wstring label = widen(item.name);
+            const auto captioned = [&](const std::wstring& generic) {
+                if (!label.empty()) paint.caption(below, label);
+                else if (scene.editing) paint.caption(below, generic);
+            };
             switch (item.type) {
             case BindingType::Tap:
                 if (chosen) paint.ring(centre, m.chip * 1.6F, accent, line);
-                paint.chip(centre, item.key, chip_style(SlotKey));
-                if (scene.editing) {
-                    if (item.mode == TapMode::Toggle) paint.caption(below, labels_.toggle);
-                    else if (item.mode == TapMode::Turbo) paint.caption(below, labels_.turbo);
-                    else if (item.mode == TapMode::Click) paint.caption(below, labels_.click);
-                }
+                paint.chip(centre, item.key, chip_style(SlotKey), false, item.mod);
+                captioned(item.mode == TapMode::Toggle ? labels_.toggle : item.mode == TapMode::Turbo ? labels_.turbo
+                    : item.mode == TapMode::Click ? labels_.click : std::wstring());
                 break;
+            case BindingType::Scene:
+                if (chosen) paint.ring(centre, m.chip * 1.6F, accent, line);
+                paint.chip(centre, item.key, chip_style(SlotKey), false, item.mod);
+                captioned(labels_.layer + L" " + std::to_wstring(static_cast<int>(item.value)));
+                break;
+            case BindingType::Chat:
+                if (chosen) paint.ring(centre, m.chip * 1.6F, accent, line);
+                paint.chip(centre, item.key, chip_style(SlotKey), false, item.mod);
+                captioned(labels_.chat);
+                break;
+            case BindingType::Macro: {
+                // The points in the order they are tapped, joined by a faint line.
+                Gdiplus::Pen trail(Color(ghost ? 90 : 150, 255, 255, 255), line);
+                trail.SetDashStyle(Gdiplus::DashStyleDash);
+                PointF previous = centre;
+                const Gdiplus::SolidBrush plate(Plate);
+                const Gdiplus::SolidBrush ink(Ink);
+                const Gdiplus::Pen rim(outline, line);
+                for (std::size_t point = 0; point + 1 < item.path.size(); point += 2) {
+                    const PointF next = at(m, item.path[point], item.path[point + 1]);
+                    g.DrawLine(&trail, previous, next);
+                    previous = next;
+                }
+                for (std::size_t point = 0; point + 1 < item.path.size(); point += 2) {
+                    const PointF spot = at(m, item.path[point], item.path[point + 1]);
+                    const REAL size = m.chip * 0.72F;
+                    g.FillEllipse(&plate, spot.X - size, spot.Y - size, size * 2, size * 2);
+                    g.DrawEllipse(&rim, spot.X - size, spot.Y - size, size * 2, size * 2);
+                    const std::wstring number = std::to_wstring(point / 2 + 2);
+                    const RectF box(spot.X - size, spot.Y - size, size * 2, size * 2);
+                    g.DrawString(number.c_str(), static_cast<INT>(number.size()), &paint.small_font, box,
+                        &paint.centred, &ink);
+                }
+                if (chosen) paint.ring(centre, m.chip * 1.6F, accent, line);
+                paint.chip(centre, item.key, chip_style(SlotKey), false, item.mod);
+                captioned(labels_.macro);
+                break;
+            }
+            case BindingType::Pinch: {
+                paint.ring(centre, pad_radius(m, item), chosen ? accent : with_alpha(accent_, ghost ? 140 : 235),
+                    chosen ? line * 1.6F : line, !chosen);
+                paint.chip(pinch_chip(m, item, false), item.key, chip_style(SlotKey));
+                paint.chip(pinch_chip(m, item, true), item.extra, chip_style(SlotExtra));
+                if (!label.empty() || scene.editing)
+                    paint.caption({centre.X, centre.Y + m.chip * 1.75F}, label.empty() ? labels_.pinch : label);
+                break;
+            }
             case BindingType::Stick:
                 paint.ring(centre, stick_ring(m, item), outline, chosen ? line * 1.6F : line);
                 for (int direction = 0; direction < 4; ++direction)
@@ -291,13 +354,14 @@ void Overlay::show(const RECT& picture, const KeyMap& map, const OverlayScene& s
             case BindingType::Aim: {
                 paint.ring(centre, pad_radius(m, item), chosen ? accent : with_alpha(accent_, ghost ? 140 : 235),
                     chosen ? line * 1.6F : line, !chosen);
-                paint.chip(centre, item.key, chip_style(SlotKey));
+                paint.chip(centre, item.key, chip_style(SlotKey), false, item.mod);
+                if (!label.empty()) paint.caption({centre.X, centre.Y + pad_radius(m, item) + m.chip * 0.9F}, label);
                 break;
             }
             case BindingType::Cancel:
                 if (chosen) paint.ring(centre, m.chip * 1.6F, accent, line);
-                paint.chip(centre, item.key, chip_style(SlotKey));
-                if (scene.editing) paint.caption(below, labels_.cancel);
+                paint.chip(centre, item.key, chip_style(SlotKey), false, item.mod);
+                captioned(labels_.cancel);
                 break;
             case BindingType::Swipe: {
                 const PointF end = at(m, item.x2, item.y2);
@@ -308,16 +372,17 @@ void Overlay::show(const RECT& picture, const KeyMap& map, const OverlayScene& s
                 const REAL size = m.chip * 0.5F;
                 if (scene.editing) g.FillEllipse(&knob, end.X - size, end.Y - size, size * 2, size * 2);
                 if (chosen) paint.ring(centre, m.chip * 1.6F, accent, line);
-                paint.chip(centre, item.key, chip_style(SlotKey));
-                if (scene.editing) paint.caption(below, labels_.swipe);
+                paint.chip(centre, item.key, chip_style(SlotKey), false, item.mod);
+                captioned(labels_.swipe);
                 break;
             }
             }
         };
 
-        for (std::size_t index = 0; index < map.items.size(); ++index) draw(map.items[index], index, false);
+        for (std::size_t index = 0; index < map.items.size(); ++index)
+            if (live_in(map.items[index], scene.layer)) draw(map.items[index], index, false);
 
-        if (scene.editing && map.count(BindingType::Aim) > 0) {
+        if (scene.editing && map.uses_origin()) {
             // Where the character stands: skill directions are measured from here.
             const PointF origin = at(m, map.origin_x, map.origin_y);
             const REAL size = m.chip * 0.8F;
@@ -331,6 +396,16 @@ void Overlay::show(const RECT& picture, const KeyMap& map, const OverlayScene& s
             paint.caption({origin.X, origin.Y + m.chip * 1.6F}, labels_.hero);
         }
         if (scene.ghost) draw(*scene.ghost, static_cast<std::size_t>(-1), true);
+
+        // Touch test: where the fingers the app is sending are right now.
+        for (const auto& finger : scene.contacts) {
+            const PointF spot = at(m, finger.x, finger.y);
+            const REAL size = m.chip * 0.9F;
+            const Gdiplus::SolidBrush fill(with_alpha(accent_, finger.down ? 215 : 0));
+            const Gdiplus::Pen rim(Color(finger.down ? 255 : 150, 255, 255, 255), line * 1.3F);
+            g.FillEllipse(&fill, spot.X - size, spot.Y - size, size * 2, size * 2);
+            g.DrawEllipse(&rim, spot.X - size, spot.Y - size, size * 2, size * 2);
+        }
 
         if (scene.editing && !scene.hint.empty()) {
             const REAL text_width = paint.text_width(scene.hint, paint.small_font) + m.chip * 1.2F;
@@ -346,7 +421,7 @@ void Overlay::show(const RECT& picture, const KeyMap& map, const OverlayScene& s
     POINT position{picture.left, picture.top};
     SIZE size{width, height};
     POINT source{0, 0};
-    BLENDFUNCTION blend{AC_SRC_OVER, 0, scene.editing ? BYTE{255} : HintOpacity, AC_SRC_ALPHA};
+    BLENDFUNCTION blend{AC_SRC_OVER, 0, scene.editing || scene.test ? BYTE{255} : HintOpacity, AC_SRC_ALPHA};
     UpdateLayeredWindow(window_, screen, &position, &size, memory, &source, 0, &blend, ULW_ALPHA);
     ShowWindow(window_, SW_SHOWNOACTIVATE);
 
@@ -356,12 +431,13 @@ void Overlay::show(const RECT& picture, const KeyMap& map, const OverlayScene& s
     ReleaseDC(nullptr, screen);
 }
 
-OverlayHit Overlay::hit(const KeyMap& map, int width, int height, UINT dpi, POINT point) {
+OverlayHit Overlay::hit(const KeyMap& map, int layer, int width, int height, UINT dpi, POINT point) {
     const Metrics m = metrics(width, height, dpi);
     const REAL grab = m.chip * 1.35F;
     // Topmost first: later bindings are drawn over earlier ones.
     for (std::size_t reverse = map.items.size(); reverse-- > 0;) {
         const auto& item = map.items[reverse];
+        if (!live_in(item, layer)) continue;
         const int index = static_cast<int>(reverse);
         const PointF centre = at(m, item.x, item.y);
         switch (item.type) {
@@ -382,12 +458,23 @@ OverlayHit Overlay::hit(const KeyMap& map, int width, int height, UINT dpi, POIN
             if (within(at(m, item.x2, item.y2), grab, point)) return {index, PartEnd};
             if (within(centre, grab, point)) return {index, SlotKey};
             break;
+        case BindingType::Macro:
+            for (std::size_t path = item.path.size() / 2; path-- > 0;)
+                if (within(at(m, item.path[2 * path], item.path[2 * path + 1]), grab, point))
+                    return {index, PartPath + static_cast<int>(path)};
+            if (within(centre, grab, point)) return {index, SlotKey};
+            break;
+        case BindingType::Pinch:
+            if (within(pinch_chip(m, item, false), grab, point)) return {index, SlotKey};
+            if (within(pinch_chip(m, item, true), grab, point)) return {index, SlotExtra};
+            if (within(centre, pad_radius(m, item), point)) return {index, PartBody};
+            break;
         default:
             if (within(centre, grab, point)) return {index, SlotKey};
             break;
         }
     }
-    if (map.count(BindingType::Aim) > 0 && within(at(m, map.origin_x, map.origin_y), grab, point))
+    if (map.uses_origin() && within(at(m, map.origin_x, map.origin_y), grab, point))
         return {OriginIndex, 0};
     return {};
 }

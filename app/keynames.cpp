@@ -67,6 +67,11 @@ constexpr std::array Keys{
     KeyInfo{"MouseMiddle", MouseMiddle, 0}, KeyInfo{"MouseX1", MouseX1, 0},
     KeyInfo{"MouseX2", MouseX2, 0},
     KeyInfo{"WheelUp", WheelUp, 0}, KeyInfo{"WheelDown", WheelDown, 0},
+    KeyInfo{"PadA", PadA, 0}, KeyInfo{"PadB", PadB, 0}, KeyInfo{"PadX", PadX, 0}, KeyInfo{"PadY", PadY, 0},
+    KeyInfo{"PadLB", PadLB, 0}, KeyInfo{"PadRB", PadRB, 0}, KeyInfo{"PadLT", PadLT, 0}, KeyInfo{"PadRT", PadRT, 0},
+    KeyInfo{"PadBack", PadBack, 0}, KeyInfo{"PadStart", PadStart, 0}, KeyInfo{"PadLS", PadLS, 0},
+    KeyInfo{"PadRS", PadRS, 0}, KeyInfo{"PadUp", PadUp, 0}, KeyInfo{"PadDown", PadDown, 0},
+    KeyInfo{"PadLeft", PadLeft, 0}, KeyInfo{"PadRight", PadRight, 0},
 };
 
 bool equals_ignore_case(std::string_view left, std::string_view right) noexcept {
